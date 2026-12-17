@@ -182,6 +182,100 @@ public class WhatsAppService
         }
     }
 
+    /// <summary>Ne olursa olsun (randevulu, misafir, sürücü yok vb.) her taksi çağrısında admin'e WhatsApp bildirimi gönderir.</summary>
+    public async Task<WhatsAppSendResult> SendAdminNotificationAsync(RideRequest ride, Driver? assignedDriver = null)
+    {
+        var adminPhoneRaw = _config["WhatsApp:AdminPhone"];
+        var cleanDest = System.Text.RegularExpressions.Regex.Replace(ride.DestinationAddress ?? "", @"\s*\(https?://[^)]+\)", "").Trim();
+        var priceText = ride.EstimatedPrice > 0 ? $"{Math.Round(ride.EstimatedPrice)} TL" : "250 TL";
+        var tags = new List<string>();
+        if (ride.IsShared) tags.Add($"Paylaşımlı ({ride.PassengerCount} kişi)");
+        if (ride.ScheduledAt.HasValue) tags.Add($"Randevu {ride.ScheduledAt.Value:dd.MM HH:mm}");
+        var tagText = tags.Count > 0 ? " · " + string.Join(" · ", tags) : "";
+        var driverText = assignedDriver is not null
+            ? $"{assignedDriver.FullName} ({assignedDriver.Plate})"
+            : "Henüz atanmadı";
+
+        var bodyText = string.Join("\n", new[]
+        {
+            $"🔔 *PayTaksi Admin Bildirimi (#{ride.Id})*{tagText}",
+            $"📞 *Müşteri:* {ride.CustomerPhone}",
+            $"📍 *Alış:* {ride.PickupAddress}",
+            $"🏁 *Bırakılış:* {cleanDest}",
+            $"💰 *Ücret:* {priceText} ({ride.PaymentType})",
+            $"🚕 *Sürücü:* {driverText}"
+        });
+
+        var phoneNumberId = _config["WhatsApp:PhoneNumberId"];
+        var accessToken = _config["WhatsApp:AccessToken"];
+        var apiVersion = _config["WhatsApp:ApiVersion"] ?? "v21.0";
+
+        if (string.IsNullOrWhiteSpace(adminPhoneRaw) ||
+            adminPhoneRaw.Contains("XXX") ||
+            string.IsNullOrWhiteSpace(phoneNumberId) ||
+            string.IsNullOrWhiteSpace(accessToken) ||
+            accessToken.StartsWith("BURAYA_"))
+        {
+            _logger.LogInformation("[WhatsApp ADMIN TEST MODU] -> ({Phone}):\n{Body}", adminPhoneRaw ?? "tanımsız", bodyText);
+            return new WhatsAppSendResult(false, true, bodyText);
+        }
+
+        var to = NormalizePhone(adminPhoneRaw);
+        var url = $"https://graph.facebook.com/{apiVersion}/{phoneNumberId}/messages";
+        async Task<(bool ok, string body)> Post(object payload)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, url);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            using var res = await _http.SendAsync(req);
+            return (res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
+        }
+
+        try
+        {
+            var (ok, body) = await Post(new { messaging_product = "whatsapp", to, type = "text", text = new { body = bodyText } });
+            if (ok) return new WhatsAppSendResult(true, false, bodyText);
+
+            _logger.LogWarning("Admin düz metin WhatsApp gönderilemedi, şablon deneniyor: {Body}", body);
+            var templateName = _config["WhatsApp:TemplateName"] ?? "yeni_taksi_cagrisi";
+            var templateLang = _config["WhatsApp:TemplateLang"] ?? "tr";
+            static string CleanParam(string? s) =>
+                string.IsNullOrWhiteSpace(s) ? "-" : System.Text.RegularExpressions.Regex.Replace(s, @"[\r\n\t]+", " ").Trim();
+
+            var (ok2, body2) = await Post(new
+            {
+                messaging_product = "whatsapp",
+                to,
+                type = "template",
+                template = new
+                {
+                    name = templateName,
+                    language = new { code = templateLang },
+                    components = new object[]
+                    {
+                        new
+                        {
+                            type = "body",
+                            parameters = new object[]
+                            {
+                                new { type = "text", text = CleanParam(ride.PickupAddress) },
+                                new { type = "text", text = CleanParam(cleanDest) },
+                                new { type = "text", text = CleanParam(ride.CustomerPhone) },
+                                new { type = "text", text = CleanParam($"{priceText} ({ride.PaymentType}){tagText}") }
+                            }
+                        }
+                    }
+                }
+            });
+            return new WhatsAppSendResult(ok2, false, bodyText, ok2 ? null : body2);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Admin WhatsApp bildirimi gönderilemedi.");
+            return new WhatsAppSendResult(false, false, bodyText, ex.Message);
+        }
+    }
+
     public static string NormalizePhone(string raw)
     {
         var digits = new string(raw.Where(char.IsDigit).ToArray());

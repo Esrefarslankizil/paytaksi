@@ -558,10 +558,34 @@ export default function AdminApp() {
                 const an = await anRes.json()
                 setDaily(an.daily || [])
             }
-            if (rRes.ok) setRides(await rRes.json())
+            let apiRides: RideRow[] = []
+            if (rRes.ok) apiRides = await rRes.json()
+            try {
+                const localGuest: RideRow[] = JSON.parse(localStorage.getItem("paytaksi_guest_calls_v1") || "[]")
+                if (Array.isArray(localGuest) && localGuest.length > 0) {
+                    const merged = [...apiRides]
+                    for (const g of localGuest) {
+                        const dup = merged.some(
+                            (r) =>
+                                r.customerPhone === g.customerPhone &&
+                                r.pickupAddress === g.pickupAddress &&
+                                r.destinationAddress === g.destinationAddress &&
+                                Math.abs(new Date(r.createdAt).getTime() - new Date(g.createdAt).getTime()) < 120000
+                        )
+                        if (!dup) merged.unshift(g)
+                    }
+                    apiRides = merged
+                }
+            } catch {}
+            setRides(apiRides)
             if (dRes.ok) setDrivers(await dRes.json())
             if (uRes.ok) setUsers(await uRes.json())
-        } catch {}
+        } catch {
+            try {
+                const localGuest: RideRow[] = JSON.parse(localStorage.getItem("paytaksi_guest_calls_v1") || "[]")
+                if (Array.isArray(localGuest) && localGuest.length > 0) setRides(localGuest)
+            } catch {}
+        }
     }
 
     useEffect(() => {
@@ -625,21 +649,36 @@ export default function AdminApp() {
         },
         rides: {
             title: "Yolculuklar",
-            sub: "Gerçek zamanlı gelen tüm taksi çağrıları",
+            sub: "Giriş yapmamış (misafir) ve üye tüm taksi çağrıları",
             stats: [
-                { label: "Toplam Çağrı", value: String(rides.length), hint: "veritabanı" },
+                { label: "Toplam Çağrı", value: String(rides.length), hint: "tüm çağrılar" },
+                {
+                    label: "Misafir (Girişsiz)",
+                    value: String(
+                        rides.filter((r) => {
+                            const digits = (r.customerPhone || "").replace(/\D/g, "").slice(-10)
+                            const isRegistered = digits.length >= 10 && users.some((u) => (u.phoneNumber || "").replace(/\D/g, "").slice(-10) === digits)
+                            return (r as any).isGuest === true || !isRegistered
+                        }).length
+                    ),
+                    hint: "üyeliksiz çağrı",
+                },
                 { label: "Nakit", value: String(cashRides), hint: "araçta ödeme" },
-                { label: "Cüzdan / Üye", value: String(rides.length - cashRides), hint: "indirimli" },
                 { label: "WhatsApp İletilen", value: String(rides.filter((r) => r.whatsAppSent).length), hint: "otomatik" },
             ],
-            columns: ["No", "Güzergah", "Müşteri", "Sürücü", "Durum"],
-            rows: rides.map((r) => [
-                `#${r.id}`,
-                `${r.pickupAddress} → ${r.destinationAddress}`,
-                r.customerPhone,
-                r.driver ? `${r.driver.fullName} (${r.driver.plate})` : "—",
-                r.status,
-            ]),
+            columns: ["Telefon", "Alış Yeri", "Bırakılış Yeri", "Tip", "Durum"],
+            rows: rides.map((r) => {
+                const digits = (r.customerPhone || "").replace(/\D/g, "").slice(-10)
+                const isRegistered = digits.length >= 10 && users.some((u) => (u.phoneNumber || "").replace(/\D/g, "").slice(-10) === digits)
+                const guestLabel = (r as any).isGuest === true || !isRegistered ? "Misafir (Girişsiz)" : "Üye"
+                return [
+                    r.customerPhone || "—",
+                    r.pickupAddress,
+                    r.destinationAddress,
+                    guestLabel,
+                    r.status,
+                ]
+            }),
         },
         passengers: {
             title: "Kullanıcılar & Yolcular",

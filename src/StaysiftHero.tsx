@@ -884,11 +884,67 @@ export default function StaysiftHero(props: HeroProps) {
     const [topupAgreed, setTopupAgreed] = React.useState(false)
     const [orderSuccess, setOrderSuccess] = React.useState(false)
     const [orderMode, setOrderMode] = React.useState<"member" | "cash">("member")
-    const [callStep, setCallStep] = React.useState<"choose" | "cash-phone" | "topup">("choose")
+    const [callStep, setCallStep] = React.useState<"choose" | "cash-phone" | "topup" | "schedule">("choose")
     const [rideWhen, setRideWhen] = React.useState<"now" | "schedule">("now")
     const [scheduledAt, setScheduledAt] = React.useState<string>("")
     const [isSharedRide, setIsSharedRide] = React.useState(false)
-    const [passengerCount, setPassengerCount] = React.useState(1)
+    const [passengerCount, setPassengerCount] = React.useState(2)
+    const [savedAppointments, setSavedAppointments] = React.useState<
+        Array<{
+            id: string
+            from: string
+            to: string
+            time: string
+            isShared: boolean
+            capacity: number
+            filled: number
+            discount: number
+            price: number
+        }>
+    >(() => {
+        try {
+            const raw = localStorage.getItem("pt_scheduled_rides_v1")
+            if (raw) {
+                const parsed = JSON.parse(raw)
+                if (Array.isArray(parsed) && parsed.length > 0) return parsed
+            }
+        } catch {}
+        return [
+            {
+                id: "seed-1",
+                from: "Elazığ Merkez",
+                to: "Elazığ Havalimanı",
+                time: "Bugün · 18:30",
+                isShared: true,
+                capacity: 2,
+                filled: 1,
+                discount: 40,
+                price: 210,
+            },
+            {
+                id: "seed-2",
+                from: "Fethi Sekin Şehir Hastanesi",
+                to: "Elysium Park AVM",
+                time: "Bugün · 19:15",
+                isShared: true,
+                capacity: 3,
+                filled: 2,
+                discount: 60,
+                price: 120,
+            },
+            {
+                id: "seed-3",
+                from: "Fırat Üniversitesi",
+                to: "Elazığ Otogar",
+                time: "Yarın · 08:00",
+                isShared: true,
+                capacity: 3,
+                filled: 1,
+                discount: 60,
+                price: 110,
+            },
+        ]
+    })
     const [cashPhone, setCashPhone] = React.useState("")
     const [phoneErr, setPhoneErr] = React.useState<string | null>(null)
     const [searchWarn, setSearchWarn] = React.useState<string | null>(null)
@@ -4737,8 +4793,16 @@ export default function StaysiftHero(props: HeroProps) {
                         "Elysium Park AVM"
                     const rawFare = 50 + routeInfo.km * 45
                     const basePrice = Math.max(250, Math.round(rawFare / 5) * 5)
-                    const sharedUnitPrice = Math.max(120, Math.round((basePrice * 0.6) / 5) * 5)
-                    const effectivePrice = isSharedRide ? sharedUnitPrice * passengerCount : basePrice
+                    const privateSchedulePrice = Math.round((basePrice * 0.95) / 5) * 5
+                    const shared2Price = Math.max(100, Math.round((basePrice * 0.6) / 5) * 5)
+                    const shared3Price = Math.max(80, Math.round((basePrice * 0.4) / 5) * 5)
+                    const sharedUnitPrice = passengerCount >= 3 ? shared3Price : shared2Price
+                    const effectivePrice =
+                        rideWhen === "schedule"
+                            ? isSharedRide
+                                ? sharedUnitPrice
+                                : privateSchedulePrice
+                            : basePrice
                     const rawMemberPrice = Math.round(basePrice * 0.85)
                     // 10 TL yukarı yuvarlama (ör. 211 -> 220, 213 -> 220, 250 -> 250)
                     const memberPrice = Math.max(210, Math.ceil(rawMemberPrice / 10) * 10)
@@ -4795,6 +4859,27 @@ export default function StaysiftHero(props: HeroProps) {
                                     : authUser?.phoneNumber || authUser?.fullName || "Üye Hesabı",
                             paymentType: mode === "cash" ? "Nakit" : "Online Kart",
                         }
+                        // Admin panelinde giriş yapmamış (misafir) çağrıların da anında görünmesi için yerel kayıt tut
+                        try {
+                            const prev = JSON.parse(localStorage.getItem("paytaksi_guest_calls_v1") || "[]")
+                            const entry = {
+                                id: Date.now(),
+                                pickupAddress: ridePayload.pickupAddress,
+                                destinationAddress: ridePayload.destinationAddress,
+                                customerPhone: ridePayload.customerPhone,
+                                paymentType: ridePayload.paymentType,
+                                status: ridePayload.scheduledAt ? "Randevulu" : "Bekliyor",
+                                estimatedPrice: ridePayload.estimatedPrice,
+                                whatsAppSent: true,
+                                createdAt: new Date().toISOString(),
+                                isGuest: !authUser,
+                                driver: null,
+                            }
+                            localStorage.setItem(
+                                "paytaksi_guest_calls_v1",
+                                JSON.stringify([entry, ...(Array.isArray(prev) ? prev : [])].slice(0, 100))
+                            )
+                        } catch {}
                         const apiUrl = getApiUrl()
                         fetch(`${apiUrl}/api/rides/request`, {
                             method: "POST",
@@ -4992,6 +5077,269 @@ export default function StaysiftHero(props: HeroProps) {
                                             Numaranız yalnızca şoförünüzle paylaşılır
                                         </div>
                                     </>
+                                ) : callStep === "schedule" ? (
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setRideWhen("now")
+                                                    setIsSharedRide(false)
+                                                    setCallStep("choose")
+                                                }}
+                                                style={{
+                                                    border: "1px solid rgba(16,17,20,0.12)",
+                                                    background: "rgba(255,255,255,0.78)",
+                                                    color: C.ink,
+                                                    borderRadius: 999,
+                                                    padding: "5px 11px",
+                                                    fontSize: 12,
+                                                    fontWeight: 600,
+                                                    cursor: "pointer",
+                                                }}
+                                            >
+                                                ← Geri
+                                            </button>
+                                            <span style={{ fontSize: 13, fontWeight: 700, color: C.accent }}>
+                                                Sonrası için Randevu
+                                            </span>
+                                        </div>
+
+                                        {/* İki seçenek: Paylaşımsız (%5) vs Paylaşımlı (%40 / %60) */}
+                                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                                            <button
+                                                type="button"
+                                                onClick={() => setIsSharedRide(false)}
+                                                style={{
+                                                    padding: "11px 10px",
+                                                    borderRadius: 14,
+                                                    border: !isSharedRide ? `1.5px solid ${C.ink}` : "1px solid rgba(16,17,20,0.10)",
+                                                    background: !isSharedRide ? "rgba(16,17,20,0.08)" : "rgba(255,255,255,0.72)",
+                                                    color: C.ink,
+                                                    textAlign: "left",
+                                                    cursor: "pointer",
+                                                    display: "flex",
+                                                    flexDirection: "column",
+                                                    gap: 3,
+                                                }}
+                                            >
+                                                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
+                                                    <span style={{ fontSize: 13, fontWeight: 700 }}>Paylaşımsız</span>
+                                                    <span style={{ fontSize: 10.5, fontWeight: 700, padding: "2px 6px", borderRadius: 999, background: "rgba(16,17,20,0.10)", color: C.ink }}>
+                                                        -%5
+                                                    </span>
+                                                </div>
+                                                <span style={{ fontFamily: MONO, fontSize: 15, fontWeight: 700 }}>
+                                                    {privateSchedulePrice} TL
+                                                </span>
+                                                <span style={{ fontSize: 11, color: C.ink2 }}>Araç size özel</span>
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setIsSharedRide(true)
+                                                    if (passengerCount < 2) setPassengerCount(2)
+                                                }}
+                                                style={{
+                                                    padding: "11px 10px",
+                                                    borderRadius: 14,
+                                                    border: isSharedRide ? "1.5px solid #0E8A5F" : "1px solid rgba(16,17,20,0.10)",
+                                                    background: isSharedRide ? "rgba(14,138,95,0.11)" : "rgba(255,255,255,0.72)",
+                                                    color: isSharedRide ? "#0E8A5F" : C.ink,
+                                                    textAlign: "left",
+                                                    cursor: "pointer",
+                                                    display: "flex",
+                                                    flexDirection: "column",
+                                                    gap: 3,
+                                                }}
+                                            >
+                                                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
+                                                    <span style={{ fontSize: 13, fontWeight: 700 }}>Paylaşımlı</span>
+                                                    <span style={{ fontSize: 10.5, fontWeight: 700, padding: "2px 6px", borderRadius: 999, background: "rgba(14,138,95,0.16)", color: "#0E8A5F" }}>
+                                                        -%60'a kadar
+                                                    </span>
+                                                </div>
+                                                <span style={{ fontFamily: MONO, fontSize: 15, fontWeight: 700 }}>
+                                                    {shared3Price} – {shared2Price} TL
+                                                </span>
+                                                <span style={{ fontSize: 11, color: C.ink2 }}>2 kişi -%40 · 3 kişi -%60</span>
+                                            </button>
+                                        </div>
+
+                                        {/* Paylaşımlı kişi sayısı seçimi */}
+                                        {isSharedRide && (
+                                            <div className="pt-tile" style={{ padding: "8px 10px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                                                {[
+                                                    { count: 2, discount: 40, price: shared2Price },
+                                                    { count: 3, discount: 60, price: shared3Price },
+                                                ].map((opt) => (
+                                                    <button
+                                                        key={opt.count}
+                                                        type="button"
+                                                        onClick={() => setPassengerCount(opt.count)}
+                                                        style={{
+                                                            padding: "8px 10px",
+                                                            borderRadius: 11,
+                                                            border: passengerCount === opt.count ? "1.5px solid #0E8A5F" : "1px solid rgba(16,17,20,0.10)",
+                                                            background: passengerCount === opt.count ? "#0E8A5F" : "#fff",
+                                                            color: passengerCount === opt.count ? "#fff" : C.ink,
+                                                            cursor: "pointer",
+                                                            display: "flex",
+                                                            alignItems: "center",
+                                                            justifyContent: "space-between",
+                                                            fontSize: 12.5,
+                                                            fontWeight: 700,
+                                                        }}
+                                                    >
+                                                        <span>{opt.count} Kişi (-%{opt.discount})</span>
+                                                        <span style={{ fontFamily: MONO }}>{opt.price} TL</span>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
+
+                                        {/* Tarih / Saat */}
+                                        <label
+                                            className="pt-tile"
+                                            style={{
+                                                padding: "9px 12px",
+                                                display: "flex",
+                                                alignItems: "center",
+                                                justifyContent: "space-between",
+                                                gap: 10,
+                                            }}
+                                        >
+                                            <span className="pt-label">Randevu Tarih / Saat</span>
+                                            <input
+                                                type="datetime-local"
+                                                value={scheduledAt}
+                                                onChange={(e) => setScheduledAt(e.target.value)}
+                                                style={{
+                                                    border: 0,
+                                                    outline: "none",
+                                                    background: "transparent",
+                                                    fontFamily: MONO,
+                                                    fontSize: 13,
+                                                    fontWeight: 600,
+                                                    color: C.ink,
+                                                }}
+                                            />
+                                        </label>
+
+                                        {/* Yeni Randevu Oluştur CTA */}
+                                        <button
+                                            type="button"
+                                            className="pt-btn"
+                                            onClick={() => {
+                                                const newItem = {
+                                                    id: `u-${Date.now()}`,
+                                                    from: fromName,
+                                                    to: toName,
+                                                    time: scheduledAt ? scheduledAt.replace("T", " · ") : "Planlı",
+                                                    isShared: isSharedRide,
+                                                    capacity: isSharedRide ? 3 : 1,
+                                                    filled: isSharedRide ? passengerCount : 1,
+                                                    discount: isSharedRide ? (passengerCount >= 3 ? 60 : 40) : 5,
+                                                    price: effectivePrice,
+                                                }
+                                                const nextList = [newItem, ...savedAppointments].slice(0, 8)
+                                                setSavedAppointments(nextList)
+                                                try {
+                                                    localStorage.setItem("pt_scheduled_rides_v1", JSON.stringify(nextList))
+                                                } catch {}
+                                                if (authUser?.phoneNumber && !cashPhone) {
+                                                    setCashPhone(authUser.phoneNumber)
+                                                }
+                                                setCallStep("cash-phone")
+                                                setPhoneErr(null)
+                                            }}
+                                            style={{
+                                                width: "100%",
+                                                padding: "13px 16px",
+                                                borderRadius: 14,
+                                                border: 0,
+                                                background: isSharedRide ? "#0E8A5F" : C.accent,
+                                                color: "#fff",
+                                                fontSize: 14.5,
+                                                fontWeight: 700,
+                                                cursor: "pointer",
+                                                display: "flex",
+                                                alignItems: "center",
+                                                justifyContent: "space-between",
+                                            }}
+                                        >
+                                            <span>
+                                                {isSharedRide
+                                                    ? `Paylaşımlı Randevu Al (${passengerCount} kişi)`
+                                                    : "Paylaşımsız Randevu Al (-%5)"}
+                                            </span>
+                                            <span style={{ fontFamily: MONO }}>{effectivePrice} TL →</span>
+                                        </button>
+
+                                        {/* Mevcut / Daha Önceki Randevular */}
+                                        <div style={{ marginTop: 4 }}>
+                                            <div className="pt-label" style={{ marginBottom: 6, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                                                <span>Mevcut &amp; Önceki Randevular</span>
+                                                <span style={{ fontFamily: MONO, fontSize: 11, color: C.ink2 }}>{savedAppointments.length} kayıt</span>
+                                            </div>
+                                            <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 165, overflowY: "auto", paddingRight: 2 }}>
+                                                {savedAppointments.map((ap) => (
+                                                    <div
+                                                        key={ap.id}
+                                                        className="pt-tile"
+                                                        style={{
+                                                            padding: "8px 10px",
+                                                            display: "flex",
+                                                            alignItems: "center",
+                                                            justifyContent: "space-between",
+                                                            gap: 8,
+                                                        }}
+                                                    >
+                                                        <div style={{ minWidth: 0, flex: 1 }}>
+                                                            <div style={{ fontSize: 12.5, fontWeight: 700, color: C.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                                                {ap.from} → {ap.to}
+                                                            </div>
+                                                            <div style={{ fontSize: 11, color: C.ink2, display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
+                                                                <span style={{ fontFamily: MONO }}>{ap.time}</span>
+                                                                <span>·</span>
+                                                                <span style={{ color: ap.isShared ? "#0E8A5F" : C.ink, fontWeight: 600 }}>
+                                                                    {ap.isShared ? `Paylaşımlı (${ap.filled}/${ap.capacity}) -%${ap.discount}` : "Paylaşımsız -%5"}
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setRideWhen("schedule")
+                                                                setIsSharedRide(ap.isShared)
+                                                                setPassengerCount(ap.capacity >= 3 ? 3 : 2)
+                                                                if (authUser?.phoneNumber && !cashPhone) {
+                                                                    setCashPhone(authUser.phoneNumber)
+                                                                }
+                                                                setCallStep("cash-phone")
+                                                                setPhoneErr(null)
+                                                            }}
+                                                            style={{
+                                                                flex: "none",
+                                                                padding: "6px 10px",
+                                                                borderRadius: 999,
+                                                                border: "1px solid rgba(58,58,244,0.22)",
+                                                                background: "rgba(58,58,244,0.09)",
+                                                                color: C.accent,
+                                                                fontSize: 11.5,
+                                                                fontWeight: 700,
+                                                                cursor: "pointer",
+                                                                whiteSpace: "nowrap",
+                                                            }}
+                                                        >
+                                                            {ap.price} TL · Katıl
+                                                        </button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    </div>
                                 ) : callStep === "topup" ? (
                                     <>
                                         {/* Geri dön */}
@@ -5178,132 +5526,6 @@ export default function StaysiftHero(props: HeroProps) {
                                             </div>
                                         </div>
 
-                                        {/* Zaman & Yolculuk Tipi: Hemen / Randevu + Özel / Paylaşımlı */}
-                                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 10 }}>
-                                            <button
-                                                type="button"
-                                                onClick={() => setRideWhen("now")}
-                                                style={{
-                                                    padding: "9px 10px",
-                                                    borderRadius: 13,
-                                                    border: rideWhen === "now" ? `1.5px solid ${C.accent}` : "1px solid rgba(16,17,20,0.10)",
-                                                    background: rideWhen === "now" ? "rgba(58,58,244,0.10)" : "rgba(255,255,255,0.62)",
-                                                    color: rideWhen === "now" ? C.accent : C.ink,
-                                                    fontSize: 13,
-                                                    fontWeight: 700,
-                                                    cursor: "pointer",
-                                                }}
-                                            >
-                                                Hemen Çağır
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setRideWhen("schedule")
-                                                    if (!scheduledAt) {
-                                                        const d = new Date(Date.now() + 60 * 60 * 1000)
-                                                        d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0)
-                                                        const pad = (n: number) => String(n).padStart(2, "0")
-                                                        setScheduledAt(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`)
-                                                    }
-                                                }}
-                                                style={{
-                                                    padding: "9px 10px",
-                                                    borderRadius: 13,
-                                                    border: rideWhen === "schedule" ? `1.5px solid ${C.accent}` : "1px solid rgba(16,17,20,0.10)",
-                                                    background: rideWhen === "schedule" ? "rgba(58,58,244,0.10)" : "rgba(255,255,255,0.62)",
-                                                    color: rideWhen === "schedule" ? C.accent : C.ink,
-                                                    fontSize: 13,
-                                                    fontWeight: 700,
-                                                    cursor: "pointer",
-                                                }}
-                                            >
-                                                Randevu Al
-                                            </button>
-                                        </div>
-
-                                        {rideWhen === "schedule" && (
-                                            <label className="pt-tile" style={{ marginTop: 8, padding: "9px 12px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                                                <span className="pt-label">Randevu Tarih / Saat</span>
-                                                <input
-                                                    type="datetime-local"
-                                                    value={scheduledAt}
-                                                    onChange={(e) => setScheduledAt(e.target.value)}
-                                                    style={{
-                                                        border: 0,
-                                                        outline: "none",
-                                                        background: "transparent",
-                                                        fontFamily: MONO,
-                                                        fontSize: 13,
-                                                        fontWeight: 600,
-                                                        color: C.ink,
-                                                    }}
-                                                />
-                                            </label>
-                                        )}
-
-                                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 8 }}>
-                                            <button
-                                                type="button"
-                                                onClick={() => setIsSharedRide(false)}
-                                                style={{
-                                                    padding: "9px 10px",
-                                                    borderRadius: 13,
-                                                    border: !isSharedRide ? `1.5px solid ${C.ink}` : "1px solid rgba(16,17,20,0.10)",
-                                                    background: !isSharedRide ? "rgba(16,17,20,0.08)" : "rgba(255,255,255,0.62)",
-                                                    color: C.ink,
-                                                    fontSize: 12.5,
-                                                    fontWeight: 700,
-                                                    cursor: "pointer",
-                                                }}
-                                            >
-                                                Özel Taksi · {basePrice} TL
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => setIsSharedRide(true)}
-                                                style={{
-                                                    padding: "9px 10px",
-                                                    borderRadius: 13,
-                                                    border: isSharedRide ? "1.5px solid #0E8A5F" : "1px solid rgba(16,17,20,0.10)",
-                                                    background: isSharedRide ? "rgba(14,138,95,0.12)" : "rgba(255,255,255,0.62)",
-                                                    color: isSharedRide ? "#0E8A5F" : C.ink,
-                                                    fontSize: 12.5,
-                                                    fontWeight: 700,
-                                                    cursor: "pointer",
-                                                }}
-                                            >
-                                                Paylaşımlı · -%40
-                                            </button>
-                                        </div>
-
-                                        {isSharedRide && (
-                                            <div className="pt-tile" style={{ marginTop: 8, padding: "8px 12px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                                                <span style={{ fontSize: 12.5, fontWeight: 600, color: C.ink2 }}>Koltuk sayısı ({sharedUnitPrice} TL/kişi)</span>
-                                                <div style={{ display: "flex", gap: 6 }}>
-                                                    {[1, 2].map((n) => (
-                                                        <button
-                                                            key={n}
-                                                            type="button"
-                                                            onClick={() => setPassengerCount(n)}
-                                                            style={{
-                                                                padding: "4px 10px",
-                                                                borderRadius: 999,
-                                                                border: passengerCount === n ? "1px solid #0E8A5F" : "1px solid rgba(16,17,20,0.14)",
-                                                                background: passengerCount === n ? "#0E8A5F" : "#fff",
-                                                                color: passengerCount === n ? "#fff" : C.ink,
-                                                                fontSize: 12,
-                                                                fontWeight: 700,
-                                                                cursor: "pointer",
-                                                            }}
-                                                        >
-                                                            {n} Kişi
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        )}
-
                                         {/* Ücret */}
                                         <div
                                             className="pt-tile"
@@ -5357,10 +5579,12 @@ export default function StaysiftHero(props: HeroProps) {
                                                 <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
                                                     <span
                                                         style={{
-                                                            width: 36,
-                                                            height: 36,
+                                                            width: 38,
+                                                            height: 38,
                                                             borderRadius: 12,
-                                                            background: "rgba(22, 163, 74, 0.12)",
+                                                            background: "linear-gradient(145deg, rgba(22, 163, 74, 0.16) 0%, rgba(16, 185, 129, 0.07) 100%)",
+                                                            border: "1px solid rgba(22, 163, 74, 0.20)",
+                                                            boxShadow: "0 4px 12px -4px rgba(22, 163, 74, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.75)",
                                                             color: "#15803d",
                                                             display: "grid",
                                                             placeItems: "center",
@@ -5368,10 +5592,11 @@ export default function StaysiftHero(props: HeroProps) {
                                                         }}
                                                         aria-hidden="true"
                                                     >
-                                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                            <rect x="2" y="6" width="20" height="12" rx="2.5" />
-                                                            <circle cx="12" cy="12" r="2.6" />
-                                                            <path d="M6 12h.01M18 12h.01" />
+                                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                                                            <path d="M5 7.5V6a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-1.5 1.94" opacity="0.45" />
+                                                            <rect x="2.5" y="7.5" width="16.5" height="11" rx="2.5" fill="currentColor" fillOpacity="0.10" />
+                                                            <circle cx="10.75" cy="13" r="2.6" fill="currentColor" fillOpacity="0.14" />
+                                                            <path d="M5.75 11v4M15.75 11v4" opacity="0.65" />
                                                         </svg>
                                                     </span>
                                                     <div style={{ minWidth: 0 }}>
@@ -5396,6 +5621,69 @@ export default function StaysiftHero(props: HeroProps) {
                                                     </span>
                                                 </span>
                                             </button>
+                                            <button
+                                                type="button"
+                                                className="pt-tile pt-ghost"
+                                                onClick={() => {
+                                                    window.location.href = "/randevular"
+                                                }}
+                                                    style={{
+                                                        width: "100%",
+                                                        padding: "12px 14px",
+                                                        display: "flex",
+                                                        alignItems: "center",
+                                                        justifyContent: "space-between",
+                                                        gap: 12,
+                                                        textAlign: "left",
+                                                        background: "rgba(255, 255, 255, 0.65)",
+                                                        border: "1px solid rgba(255, 255, 255, 0.92)",
+                                                        boxShadow:
+                                                            "inset 0 1px 0 rgba(255,255,255,0.95), 0 1px 2px rgba(16,17,20,0.05), 0 8px 20px -14px rgba(16,17,20,0.22)",
+                                                    }}
+                                                >
+                                                    <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
+                                                        <span
+                                                            style={{
+                                                                width: 38,
+                                                                height: 38,
+                                                                borderRadius: 12,
+                                                                background: "linear-gradient(145deg, rgba(58, 58, 244, 0.16) 0%, rgba(99, 102, 241, 0.07) 100%)",
+                                                                border: "1px solid rgba(58, 58, 244, 0.20)",
+                                                                boxShadow: "0 4px 12px -4px rgba(58, 58, 244, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.75)",
+                                                                color: C.accent,
+                                                                display: "grid",
+                                                                placeItems: "center",
+                                                                flex: "none",
+                                                            }}
+                                                            aria-hidden="true"
+                                                        >
+                                                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                                                                <path d="M3.5 9.5h15.5V7a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 7v2.5Z" fill="currentColor" fillOpacity="0.14" stroke="none" />
+                                                                <path d="M19 10.5V7a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 7v10A2.5 2.5 0 0 0 6 19.5h5" />
+                                                                <path d="M8 2.75v3.25M14.5 2.75v3.25M3.5 9.5h15.5" />
+                                                                <circle cx="16.5" cy="16.5" r="4.25" fill="currentColor" fillOpacity="0.12" />
+                                                                <path d="M16.5 14.5v2l1.35.9" />
+                                                            </svg>
+                                                        </span>
+                                                        <div style={{ minWidth: 0 }}>
+                                                            <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: "-0.02em", color: C.ink }}>
+                                                                Sonrası için randevu al
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    <span
+                                                        className="pt-pill"
+                                                        style={{
+                                                            background: "rgba(58, 58, 244, 0.09)",
+                                                            borderColor: "rgba(58, 58, 244, 0.22)",
+                                                        }}
+                                                    >
+                                                        <b style={{ color: C.accent }}>-%60'a kadar</b>
+                                                        <span className="pt-pill-tag" style={{ background: C.accent }}>
+                                                            İndirimli
+                                                        </span>
+                                                    </span>
+                                                </button>
                                             {cooldownMin > 0 && (
                                                 <div
                                                     style={{

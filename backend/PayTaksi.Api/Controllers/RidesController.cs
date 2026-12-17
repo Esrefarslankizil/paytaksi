@@ -35,12 +35,14 @@ public class RidesController : ControllerBase
     private readonly AppDbContext _db;
     private readonly RideDispatchService _dispatch;
     private readonly UserManager<ApplicationUser> _users;
+    private readonly WhatsAppService _wa;
 
-    public RidesController(AppDbContext db, RideDispatchService dispatch, UserManager<ApplicationUser> users)
+    public RidesController(AppDbContext db, RideDispatchService dispatch, UserManager<ApplicationUser> users, WhatsAppService wa)
     {
         _db = db;
         _dispatch = dispatch;
         _users = users;
+        _wa = wa;
     }
 
     private static string DigitsOnly(string? s) =>
@@ -160,6 +162,14 @@ public class RidesController : ControllerBase
             (driver, wa) = matched ?? await _dispatch.DispatchAsync(ride);
         }
 
+        // Ne olursa olsun (randevulu, misafir, sürücü yok vb.) her çağrıda admin'e WhatsApp bildirimi gönder
+        var adminWa = await _wa.SendAdminNotificationAsync(ride, driver);
+        if (adminWa.Sent && !ride.WhatsAppSent)
+        {
+            ride.WhatsAppSent = true;
+            await _db.SaveChangesAsync();
+        }
+
         return Ok(new
         {
             rideId = ride.Id,
@@ -171,7 +181,8 @@ public class RidesController : ControllerBase
             trackUrl = $"/takip?id={ride.Id}&t={ride.TrackToken}",
             actionUrl = $"https://paytaksi.com.tr/yolculuk-tamamla?id={ride.Id}",
             driver = driver is null ? null : new { driver.FullName, driver.Plate, driver.Station, driver.IsBusy },
-            whatsapp = wa
+            whatsapp = wa,
+            adminWhatsapp = adminWa
         });
     }
 
