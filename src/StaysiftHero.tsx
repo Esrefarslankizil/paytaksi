@@ -5166,7 +5166,9 @@ export default function StaysiftHero(props: HeroProps) {
                                         </div>
                                         <p style={{ margin: "8px auto 0", maxWidth: 320, fontSize: 13.5, lineHeight: 1.5, color: C.ink2 }}>
                                             {rideWhen === "schedule"
-                                                ? "Randevu saatinizden 20 dakika önce sürücümüz otomatik yönlendirilip telefon numaranız üzerinden size ulaşacaktır."
+                                                ? isSharedRide
+                                                    ? "Yolculuğunuza başka bir müşteri eklendiğinde size mesajla anında bilgi vereceğiz. Randevu saatinizden 20 dakika önce sürücümüz telefon numaranızdan size ulaşacaktır."
+                                                    : "Randevu saatinizden 20 dakika önce sürücümüz otomatik yönlendirilip telefon numaranız üzerinden size ulaşacaktır."
                                                 : "Sürücümüz size telefon numaranız üzerinden ulaşacaktır. 2 dakika içinde onaylanmazsa numaranıza bilgilendirme mesajı gönderilecektir."}
                                         </p>
                                         <button
@@ -5434,11 +5436,31 @@ export default function StaysiftHero(props: HeroProps) {
                                                 gap: 10,
                                             }}
                                         >
-                                            <span className="pt-label">Randevu Tarih / Saat</span>
+                                            <span className="pt-label">Randevu Tarih / Saat (en fazla 7 gün)</span>
                                             <input
                                                 type="datetime-local"
                                                 value={scheduledAt}
-                                                onChange={(e) => setScheduledAt(e.target.value)}
+                                                min={(() => {
+                                                    const d = new Date()
+                                                    const pad = (n: number) => String(n).padStart(2, "0")
+                                                    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+                                                })()}
+                                                max={(() => {
+                                                    const d = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+                                                    const pad = (n: number) => String(n).padStart(2, "0")
+                                                    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+                                                })()}
+                                                onChange={(e) => {
+                                                    const val = e.target.value
+                                                    const maxMs = Date.now() + 7 * 24 * 60 * 60 * 1000
+                                                    if (val && new Date(val).getTime() > maxMs) {
+                                                        const d = new Date(maxMs)
+                                                        const pad = (n: number) => String(n).padStart(2, "0")
+                                                        setScheduledAt(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`)
+                                                        return
+                                                    }
+                                                    setScheduledAt(val)
+                                                }}
                                                 style={{
                                                     border: 0,
                                                     outline: "none",

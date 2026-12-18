@@ -101,6 +101,28 @@ const sampleAppointments: Appointment[] = [
     },
 ]
 
+const ELAZIG_STOPS: Array<{ name: string; coord: [number, number] }> = [
+    { name: "Çaydaçıra Mahallesi", coord: [38.6615, 39.166] },
+    { name: "Abdullahpaşa Mahallesi", coord: [38.6628, 39.178] },
+    { name: "Elazığ Merkez (Çarşı)", coord: [38.6748, 39.2225] },
+    { name: "Elazığ Havalimanı", coord: [38.6069, 39.2914] },
+    { name: "Fethi Sekin Şehir Hastanesi", coord: [38.6742, 39.2598] },
+    { name: "Elysium Park AVM", coord: [38.6688, 39.1932] },
+    { name: "Fırat Üniversitesi", coord: [38.679, 39.2025] },
+    { name: "Elazığ Otogar", coord: [38.6615, 39.2475] },
+]
+
+function toLocalInput(d: Date) {
+    const pad = (n: number) => String(n).padStart(2, "0")
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function guessCoord(name: string, fallback: [number, number]): [number, number] {
+    const q = name.trim().toLocaleLowerCase("tr-TR")
+    const hit = ELAZIG_STOPS.find((s) => s.name.toLocaleLowerCase("tr-TR").includes(q) || q.includes(s.name.split(" ")[0].toLocaleLowerCase("tr-TR")))
+    return hit ? hit.coord : fallback
+}
+
 function hasCoords(r: Appointment) {
     return r.fromLat != null && r.fromLng != null && r.toLat != null && r.toLng != null
 }
@@ -198,6 +220,17 @@ export default function AppointmentsPage() {
     const [selected, setSelected] = React.useState<Appointment | null>(null)
     const [openMapId, setOpenMapId] = React.useState<string | null>(null)
     const myRoute = React.useMemo(readMyRoute, [])
+    const [createOpen, setCreateOpen] = React.useState(false)
+    const [createFrom, setCreateFrom] = React.useState(() => myRoute?.from || "Elazığ Merkez (Çarşı)")
+    const [createTo, setCreateTo] = React.useState(() => myRoute?.to || "Elazığ Havalimanı")
+    const [createTime, setCreateTime] = React.useState(() => {
+        const d = new Date(Date.now() + 2 * 60 * 60 * 1000)
+        d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0)
+        return toLocalInput(d)
+    })
+    const [createCapacity, setCreateCapacity] = React.useState<2 | 3>(3)
+    const [createErr, setCreateErr] = React.useState<string | null>(null)
+    const [createdNotice, setCreatedNotice] = React.useState<string | null>(null)
     const [partySize, setPartySize] = React.useState(1)
     const [joinedIds, setJoinedIds] = React.useState<string[]>(() => {
         try {
@@ -224,6 +257,54 @@ export default function AppointmentsPage() {
         [filteredRaw, matchMap]
     )
     const bestMatch = matchList[0] || null
+
+    const handleCreateAppointment = (e: React.FormEvent) => {
+        e.preventDefault()
+        setCreateErr(null)
+        const from = createFrom.trim()
+        const to = createTo.trim()
+        if (!from || !to) {
+            setCreateErr("Lütfen nereden ve nereye bilgilerini girin.")
+            return
+        }
+        const ts = new Date(createTime).getTime()
+        const nowMs = Date.now()
+        const maxMs = nowMs + 7 * 24 * 60 * 60 * 1000
+        if (!createTime || Number.isNaN(ts) || ts < nowMs - 60000) {
+            setCreateErr("Lütfen gelecekte geçerli bir tarih ve saat seçin.")
+            return
+        }
+        if (ts > maxMs) {
+            setCreateErr("En fazla 1 hafta (7 gün) sonrasına randevu oluşturabilirsiniz.")
+            return
+        }
+        const fromCoord = myRoute && myRoute.from === from ? myRoute.fromCoord : guessCoord(from, [38.6748, 39.2225])
+        const toCoord = myRoute && myRoute.to === to ? myRoute.toCoord : guessCoord(to, [38.6069, 39.2914])
+        const newAp: Appointment = {
+            id: `u-${Date.now()}`,
+            from,
+            to,
+            time: createTime.replace("T", " · "),
+            ts,
+            fromLat: fromCoord[0],
+            fromLng: fromCoord[1],
+            toLat: toCoord[0],
+            toLng: toCoord[1],
+            isShared: true,
+            capacity: createCapacity,
+            filled: 1,
+            discount: createCapacity === 3 ? 60 : 40,
+            price: 150,
+            createdBy: "Siz",
+        }
+        const updated = [newAp, ...appointments]
+        setAppointments(updated)
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
+        } catch {}
+        setCreateOpen(false)
+        setCreatedNotice("Randevunuz oluşturuldu! Yolculuğunuza başka bir müşteri eklendiğinde size mesajla anında bilgi vereceğiz.")
+    }
 
     const confirmJoin = () => {
         if (!selected) return
@@ -333,8 +414,51 @@ export default function AppointmentsPage() {
                     <div className="ap-filters" role="tablist" aria-label="Randevu tarih filtresi">
                         {(["Tümü", "Bugün", "Yarın"] as const).map((value) => <button key={value} role="tab" aria-selected={day === value} className={`ap-filter ${day === value ? "active" : ""}`} onClick={() => setDay(value)}>{value}</button>)}
                     </div>
-                    <label className="ap-search"><Icon name="search" size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Güzergâhta ara" aria-label="Güzergâhta ara" /></label>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                        <label className="ap-search"><Icon name="search" size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Güzergâhta ara" aria-label="Güzergâhta ara" /></label>
+                        <button
+                            type="button"
+                            className="ap-join"
+                            style={{ height: 43, padding: "0 18px", borderRadius: 13 }}
+                            onClick={() => { setCreateErr(null); setCreateOpen(true) }}
+                        >
+                            + Randevu oluştur
+                        </button>
+                    </div>
                 </div>
+
+                {createdNotice && (
+                    <div
+                        role="status"
+                        style={{
+                            marginBottom: 16,
+                            padding: "14px 16px",
+                            borderRadius: 16,
+                            border: "1.5px solid rgba(14,138,95,0.38)",
+                            background: "rgba(14,138,95,0.10)",
+                            color: "#0b6b49",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 12,
+                            fontSize: 13,
+                            fontWeight: 650,
+                        }}
+                    >
+                        <span style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                            <Icon name="check" size={18} />
+                            {createdNotice}
+                        </span>
+                        <button
+                            type="button"
+                            aria-label="Bildirimi kapat"
+                            onClick={() => setCreatedNotice(null)}
+                            style={{ border: 0, background: "transparent", color: "#0b6b49", cursor: "pointer", padding: 4 }}
+                        >
+                            <Icon name="close" size={16} />
+                        </button>
+                    </div>
+                )}
 
                 {bestMatch && (
                     <div
@@ -434,6 +558,79 @@ export default function AppointmentsPage() {
                 <div className="ap-note"><span style={{ color: accent }}><Icon name="users" size={17} /></span><span><strong>Nasıl çalışır?</strong> Randevudaki boş koltuklardan sana uygun olanı seç. Ücretin yolculuk başlamadan önce kişi başı gösterilir.</span></div>
             </section>
 
+            {createOpen && (
+                <div className="ap-overlay" role="dialog" aria-modal="true" aria-label="Randevu oluştur" onMouseDown={(e) => { if (e.target === e.currentTarget) setCreateOpen(false) }}>
+                    <form className="ap-dialog" onSubmit={handleCreateAppointment} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                        <div className="ap-dialog-top">
+                            <div>
+                                <h2>Randevu oluştur</h2>
+                                <p>En fazla 1 hafta (7 gün) sonrasına paylaşımlı randevu açabilirsin.</p>
+                            </div>
+                            <button type="button" className="ap-close" aria-label="Kapat" onClick={() => setCreateOpen(false)}><Icon name="close" size={17} /></button>
+                        </div>
+                        <datalist id="elazig-stops-list">
+                            {ELAZIG_STOPS.map((s) => <option key={s.name} value={s.name} />)}
+                        </datalist>
+                        <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12, fontWeight: 700, color: muted }}>
+                            Nereden
+                            <input
+                                list="elazig-stops-list"
+                                value={createFrom}
+                                onChange={(e) => setCreateFrom(e.target.value)}
+                                placeholder="Örn. Çaydaçıra Mahallesi"
+                                style={{ height: 42, padding: "0 12px", borderRadius: 12, border: "1px solid #17191f18", font: "inherit", fontSize: 13.5, color: ink }}
+                            />
+                        </label>
+                        <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12, fontWeight: 700, color: muted }}>
+                            Nereye
+                            <input
+                                list="elazig-stops-list"
+                                value={createTo}
+                                onChange={(e) => setCreateTo(e.target.value)}
+                                placeholder="Örn. Elazığ Havalimanı"
+                                style={{ height: 42, padding: "0 12px", borderRadius: 12, border: "1px solid #17191f18", font: "inherit", fontSize: 13.5, color: ink }}
+                            />
+                        </label>
+                        <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12, fontWeight: 700, color: muted }}>
+                            Tarih ve saat (en fazla 7 gün)
+                            <input
+                                type="datetime-local"
+                                value={createTime}
+                                min={toLocalInput(new Date())}
+                                max={toLocalInput(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000))}
+                                onChange={(e) => setCreateTime(e.target.value)}
+                                style={{ height: 42, padding: "0 12px", borderRadius: 12, border: "1px solid #17191f18", font: "inherit", fontSize: 13.5, color: ink }}
+                            />
+                        </label>
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                            {([2, 3] as const).map((cap) => (
+                                <button
+                                    key={cap}
+                                    type="button"
+                                    onClick={() => setCreateCapacity(cap)}
+                                    style={{
+                                        padding: "10px 12px",
+                                        borderRadius: 12,
+                                        border: createCapacity === cap ? `1.5px solid ${green}` : "1px solid #17191f16",
+                                        background: createCapacity === cap ? "#e8f6ef" : "#fff",
+                                        color: createCapacity === cap ? green : ink,
+                                        fontWeight: 750,
+                                        fontSize: 12.5,
+                                        cursor: "pointer",
+                                    }}
+                                >
+                                    {cap} Kişilik (%{cap === 3 ? 60 : 40}'a kadar)
+                                </button>
+                            ))}
+                        </div>
+                        {createErr && <div style={{ fontSize: 12, fontWeight: 650, color: "#b91c1c" }}>{createErr}</div>}
+                        <button type="submit" className="ap-dialog-cta" style={{ marginTop: 2 }}>
+                            <Icon name="check" size={17} /> Randevu oluştur
+                        </button>
+                        <p className="ap-disclaimer">Yolculuğunuza başka bir müşteri eklendiğinde size mesajla bilgi vereceğiz.</p>
+                    </form>
+                </div>
+            )}
             {(() => {
                 const ride = appointments.find((r) => r.id === openMapId)
                 if (!ride) return null
