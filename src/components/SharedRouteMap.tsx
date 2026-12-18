@@ -395,7 +395,8 @@ const PT_CSS = `
   @keyframes ptIn { from { opacity: 0; transform: translateY(14px) scale(.98) } to { opacity: 1; transform: none } }
   @keyframes ptMapExpand { 0% { opacity: 0; transform: scale(0.66) translateY(-10px); border-radius: 36px; } 100% { opacity: 1; transform: scale(1) translateY(0); } }
   @keyframes ptPulse { 0% { box-shadow: 0 0 0 0 rgba(34,197,94,.55) } 100% { box-shadow: 0 0 0 7px rgba(34,197,94,0) } }
-  .pt-map-card { transform-origin: 50% 42%; animation: ptMapExpand .42s cubic-bezier(0.16, 1, 0.3, 1) both !important; will-change: transform, opacity; }
+  .pt-map-card { transform-origin: 50% 42%; animation: ptMapExpand .42s cubic-bezier(0.16, 1, 0.3, 1) both !important; will-change: transform, opacity; scrollbar-width: none; -ms-overflow-style: none; }
+  .pt-map-card::-webkit-scrollbar { display: none; }
   .pt-overlay { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 16px;
     background: radial-gradient(120% 90% at 50% 10%, rgba(241,239,234,0.06), rgba(16,17,20,0.38));
     backdrop-filter: blur(6px) saturate(120%); -webkit-backdrop-filter: blur(6px) saturate(120%); animation: ptFade .25s ease-out both; }
