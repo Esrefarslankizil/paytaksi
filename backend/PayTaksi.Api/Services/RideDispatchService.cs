@@ -45,10 +45,18 @@ public class RideDispatchService
             .FirstOrDefault();
     }
 
-    /// <summary>Çağrıyı sıradaki sürücüye gönderir; kimse yoksa müşteriye "hizmet veremiyoruz" mesajı atar.</summary>
-    public async Task<(Driver? driver, WhatsAppSendResult? wa)> DispatchAsync(RideRequest ride)
+    /// <summary>Çağrıyı sıradaki (veya müşterinin seçtiği) sürücüye gönderir; kimse yoksa müşteriye "hizmet veremiyoruz" mesajı atar.</summary>
+    public async Task<(Driver? driver, WhatsAppSendResult? wa)> DispatchAsync(RideRequest ride, int? preferredDriverId = null)
     {
-        var next = await PickNextAsync(ride);
+        Driver? next = null;
+        if (preferredDriverId.HasValue)
+        {
+            var tried = TriedSet(ride);
+            var chosen = await _db.Drivers.FirstOrDefaultAsync(d => d.Id == preferredDriverId.Value && d.IsEnabled);
+            if (chosen is not null && !tried.Contains(chosen.Id))
+                next = chosen;
+        }
+        next ??= await PickNextAsync(ride);
         if (next is null)
         {
             await FailNoServiceAsync(ride);

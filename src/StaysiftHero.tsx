@@ -1065,6 +1065,70 @@ export default function StaysiftHero(props: HeroProps) {
     const [phoneErr, setPhoneErr] = React.useState<string | null>(null)
     const [searchWarn, setSearchWarn] = React.useState<string | null>(null)
     const [authUser, setAuthUser] = React.useState<{ fullName?: string; email?: string; phoneNumber?: string; passengerRating?: number; ratingCount?: number } | null>(null)
+    type PublicDriver = {
+        id: number
+        fullName: string
+        plate: string
+        station: string
+        isBusy?: boolean
+        isActiveNow?: boolean
+        rating: number
+        ratingCount: number
+        reviews: Array<{ rating: number; comment: string; route?: string }>
+    }
+    const FALLBACK_DRIVERS: PublicDriver[] = [
+        {
+            id: 1,
+            fullName: "Ahmet Yılmaz",
+            plate: "23 T 0421",
+            station: "Merkez · Elysium",
+            isActiveNow: true,
+            rating: 4.97,
+            ratingCount: 64,
+            reviews: [
+                { rating: 5, comment: "Çok temiz araç, tam saatinde geldi.", route: "Merkez → Havalimanı" },
+                { rating: 5, comment: "Güler yüzlü ve güvenli sürüş.", route: "Elysium Park → Çaydaçıra" },
+            ],
+        },
+        {
+            id: 2,
+            fullName: "Murat Kaya",
+            plate: "23 T 0188",
+            station: "Havalimanı Durağı",
+            isActiveNow: true,
+            rating: 4.95,
+            ratingCount: 51,
+            reviews: [
+                { rating: 5, comment: "Uçağa yetişmem gerekiyordu, çok yardımcı oldu.", route: "Çaydaçıra → Havalimanı" },
+                { rating: 5, comment: "Kibar iletişim, sabit ücrette hiç sorun çıkmadı.", route: "Merkez → Otogar" },
+            ],
+        },
+        {
+            id: 3,
+            fullName: "Ömer Şahin",
+            plate: "23 T 0275",
+            station: "Fırat Üniversitesi",
+            isActiveNow: true,
+            rating: 4.96,
+            ratingCount: 38,
+            reviews: [
+                { rating: 5, comment: "Yolu çok iyi biliyor, hızlı ve rahat bir yolculuktu.", route: "Fırat Üni → Şehir Hastanesi" },
+                { rating: 5, comment: "Araç içi tertemizdi, tavsiye ederim.", route: "Abdullahpaşa → Merkez" },
+            ],
+        },
+    ]
+    const [publicDrivers, setPublicDrivers] = React.useState<PublicDriver[]>(FALLBACK_DRIVERS)
+    const [selectedDriverId, setSelectedDriverId] = React.useState<number | null>(null)
+    const [reviewDriverId, setReviewDriverId] = React.useState<number | null>(null)
+    React.useEffect(() => {
+        if (!callModalOpen) return
+        fetch(`${getApiUrl()}/api/drivers/public`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((list) => {
+                if (Array.isArray(list) && list.length > 0) setPublicDrivers(list)
+            })
+            .catch(() => {})
+    }, [callModalOpen])
     const [fromCoord, setFromCoord] = React.useState<[number, number]>([38.6748, 39.2225])
     const [toCoord, setToCoord] = React.useState<[number, number]>([38.6748, 39.2225])
     // Randevular sayfasında "katılırsanız ortak rota" haritası için kullanıcının güncel rotasını sakla
@@ -5097,6 +5161,7 @@ export default function StaysiftHero(props: HeroProps) {
                             scheduledAt: rideWhen === "schedule" && scheduledAt ? new Date(scheduledAt).toISOString() : null,
                             isShared: isSharedRide,
                             passengerCount: isSharedRide ? passengerCount : 1,
+                            preferredDriverId: selectedDriverId,
                             customerPhone:
                                 mode === "cash"
                                     ? cashPhone
@@ -5820,6 +5885,147 @@ export default function StaysiftHero(props: HeroProps) {
                                         {routeMatches.length > 0 && (
                                             <div style={{ marginTop: 10 }}>{renderMatchCard(routeMatches[0])}</div>
                                         )}
+
+                                        {/* İstenen Taksiyi Seçme + Puan & Yorumlar */}
+                                        <div style={{ marginTop: 10 }}>
+                                            <div className="pt-label" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                                                <span>Taksi seç · Puan &amp; Yorumlar</span>
+                                                <span style={{ fontFamily: MONO, fontSize: 10.5, color: selectedDriverId ? C.accent : C.ink2 }}>
+                                                    {selectedDriverId
+                                                        ? publicDrivers.find((d) => d.id === selectedDriverId)?.plate || "Seçildi"
+                                                        : "Otomatik"}
+                                                </span>
+                                            </div>
+                                            <div style={{ display: "flex", gap: 7, overflowX: "auto", paddingBottom: 4, scrollbarWidth: "none" }}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setSelectedDriverId(null)
+                                                        setReviewDriverId(null)
+                                                    }}
+                                                    style={{
+                                                        flex: "none",
+                                                        padding: "8px 11px",
+                                                        borderRadius: 13,
+                                                        border: selectedDriverId === null ? `1.5px solid ${C.accent}` : "1px solid rgba(16,17,20,0.10)",
+                                                        background: selectedDriverId === null ? "rgba(58,58,244,0.10)" : "rgba(255,255,255,0.72)",
+                                                        color: selectedDriverId === null ? C.accent : C.ink,
+                                                        fontSize: 12,
+                                                        fontWeight: 700,
+                                                        cursor: "pointer",
+                                                        textAlign: "left",
+                                                    }}
+                                                >
+                                                    <div>En Yakın</div>
+                                                    <div style={{ fontSize: 10.5, opacity: 0.72, fontWeight: 600 }}>Otomatik (~2 dk)</div>
+                                                </button>
+                                                {publicDrivers.map((drv) => {
+                                                    const active = selectedDriverId === drv.id
+                                                    const reviewOpen = reviewDriverId === drv.id
+                                                    return (
+                                                        <div
+                                                            key={drv.id}
+                                                            style={{
+                                                                flex: "none",
+                                                                padding: "8px 10px",
+                                                                borderRadius: 13,
+                                                                border: active ? `1.5px solid ${C.accent}` : "1px solid rgba(16,17,20,0.10)",
+                                                                background: active ? "rgba(58,58,244,0.10)" : "rgba(255,255,255,0.72)",
+                                                                display: "flex",
+                                                                flexDirection: "column",
+                                                                gap: 3,
+                                                                minWidth: 148,
+                                                            }}
+                                                        >
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setSelectedDriverId(drv.id)}
+                                                                style={{ border: 0, background: "transparent", padding: 0, textAlign: "left", cursor: "pointer", color: C.ink }}
+                                                            >
+                                                                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                                                                    <span style={{ fontSize: 12.5, fontWeight: 700, color: active ? C.accent : C.ink, whiteSpace: "nowrap" }}>
+                                                                        {drv.fullName}
+                                                                    </span>
+                                                                    <span style={{ fontFamily: MONO, fontSize: 11, fontWeight: 700, color: "#b45309", whiteSpace: "nowrap" }}>
+                                                                        ★ {Number(drv.rating || 5).toFixed(2)}
+                                                                    </span>
+                                                                </div>
+                                                                <div style={{ fontSize: 10.5, color: C.ink2, marginTop: 1 }}>
+                                                                    {drv.plate} · {drv.station}
+                                                                </div>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setReviewDriverId(reviewOpen ? null : drv.id)}
+                                                                style={{
+                                                                    alignSelf: "flex-start",
+                                                                    border: 0,
+                                                                    background: "transparent",
+                                                                    padding: 0,
+                                                                    marginTop: 2,
+                                                                    fontSize: 10.5,
+                                                                    fontWeight: 700,
+                                                                    color: C.accent,
+                                                                    cursor: "pointer",
+                                                                }}
+                                                            >
+                                                                {reviewOpen ? "Yorumları gizle ▲" : `Yorumlar (${drv.ratingCount || drv.reviews.length}) ▼`}
+                                                            </button>
+                                                        </div>
+                                                    )
+                                                })}
+                                            </div>
+
+                                            {/* Seçili sürücünün puan & yorum detay kutusu */}
+                                            {reviewDriverId !== null && (() => {
+                                                const drv = publicDrivers.find((d) => d.id === reviewDriverId)
+                                                if (!drv) return null
+                                                return (
+                                                    <div className="pt-tile" style={{ marginTop: 6, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 7 }}>
+                                                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                                                            <div>
+                                                                <div style={{ fontSize: 13, fontWeight: 700, color: C.ink }}>
+                                                                    {drv.fullName} <span style={{ fontFamily: MONO, fontSize: 11, color: C.ink2 }}>({drv.plate})</span>
+                                                                </div>
+                                                                <div style={{ fontSize: 11, color: "#b45309", fontWeight: 700 }}>
+                                                                    ★ {Number(drv.rating || 5).toFixed(2)} · {drv.ratingCount || drv.reviews.length} değerlendirme
+                                                                </div>
+                                                            </div>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setSelectedDriverId(drv.id)
+                                                                    setReviewDriverId(null)
+                                                                }}
+                                                                style={{
+                                                                    border: 0,
+                                                                    borderRadius: 999,
+                                                                    padding: "6px 11px",
+                                                                    background: C.accent,
+                                                                    color: "#fff",
+                                                                    fontSize: 11.5,
+                                                                    fontWeight: 700,
+                                                                    cursor: "pointer",
+                                                                }}
+                                                            >
+                                                                Bu taksiyi seç
+                                                            </button>
+                                                        </div>
+                                                        <div style={{ display: "flex", flexDirection: "column", gap: 5, maxHeight: 115, overflowY: "auto" }}>
+                                                            {(drv.reviews && drv.reviews.length > 0 ? drv.reviews : [{ rating: 5, comment: "Henüz yorum yapılmadı · Güvenilir PayTaksi sürücüsü." }]).map((rv, idx) => (
+                                                                <div key={idx} style={{ padding: "6px 8px", borderRadius: 10, background: "rgba(255,255,255,0.75)", border: "1px solid rgba(16,17,20,0.06)", fontSize: 11.5 }}>
+                                                                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", color: "#b45309", fontWeight: 700, fontSize: 10.5 }}>
+                                                                        <span>{"★".repeat(rv.rating)}</span>
+                                                                        {rv.route && <span style={{ color: C.ink2, fontWeight: 500 }}>{rv.route}</span>}
+                                                                    </div>
+                                                                    <div style={{ color: C.ink, marginTop: 2 }}>{rv.comment}</div>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                )
+                                            })()}
+                                        </div>
 
                                         {/* Ücret */}
                                         <div

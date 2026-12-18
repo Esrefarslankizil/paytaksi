@@ -22,7 +22,8 @@ public record CreateRideDto(
     decimal? EstimatedPrice = null,
     DateTime? ScheduledAt = null,
     bool IsShared = false,
-    int PassengerCount = 1
+    int PassengerCount = 1,
+    int? PreferredDriverId = null
 );
 
 public record DriverLocationDto(double Lat, double Lng);
@@ -161,8 +162,8 @@ public class RidesController : ControllerBase
         WhatsAppSendResult? wa = null;
         if (!isFutureSchedule)
         {
-            var matched = await _dispatch.TryMatchSharedAsync(ride);
-            (driver, wa) = matched ?? await _dispatch.DispatchAsync(ride);
+            var matched = dto.PreferredDriverId.HasValue ? null : await _dispatch.TryMatchSharedAsync(ride);
+            (driver, wa) = matched ?? await _dispatch.DispatchAsync(ride, dto.PreferredDriverId);
         }
 
         // Ne olursa olsun (randevulu, misafir, sürücü yok vb.) her çağrıda admin'e WhatsApp bildirimi gönder

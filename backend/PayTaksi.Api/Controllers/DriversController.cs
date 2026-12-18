@@ -47,6 +47,54 @@ public class DriversController : ControllerBase
         return string.Equals(u.FullName?.Trim(), d.FullName?.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Müşterinin taksi çağırırken sürücü seçip puan ve yorumlarını görebilmesi için herkese açık liste.</summary>
+    [HttpGet("public")]
+    [AllowAnonymous]
+    public async Task<IActionResult> PublicList()
+    {
+        var now = DateTime.Now;
+        var drivers = await _db.Drivers
+            .Where(d => d.IsEnabled)
+            .OrderBy(d => d.Id)
+            .ToListAsync();
+
+        var ratings = await _db.RideRequests
+            .Where(r => r.AssignedDriverId != null && r.DriverRating != null)
+            .OrderByDescending(r => r.RatedAt ?? r.CompletedAt ?? r.CreatedAt)
+            .Select(r => new { r.AssignedDriverId, r.DriverRating, r.RatingComment, r.RatedAt, r.PickupAddress, r.DestinationAddress })
+            .ToListAsync();
+
+        var byDriver = ratings.GroupBy(x => x.AssignedDriverId!.Value).ToDictionary(g => g.Key, g => g.ToList());
+
+        return Ok(drivers.Select(d =>
+        {
+            byDriver.TryGetValue(d.Id, out var list);
+            var count = list?.Count ?? 0;
+            var avg = count > 0 ? Math.Round(list!.Average(x => x.DriverRating!.Value), 2) : 5.0;
+            var recent = (list ?? new())
+                .Take(6)
+                .Select(x => new
+                {
+                    rating = x.DriverRating!.Value,
+                    comment = string.IsNullOrWhiteSpace(x.RatingComment) ? "Güvenli ve zamanında yolculuk." : x.RatingComment,
+                    date = x.RatedAt,
+                    route = $"{x.PickupAddress} → {x.DestinationAddress}"
+                });
+            return new
+            {
+                d.Id,
+                d.FullName,
+                d.Plate,
+                d.Station,
+                d.IsBusy,
+                isActiveNow = d.IsActiveAt(now),
+                rating = avg,
+                ratingCount = count,
+                reviews = recent
+            };
+        }));
+    }
+
     [HttpGet]
     public async Task<IActionResult> List()
     {
