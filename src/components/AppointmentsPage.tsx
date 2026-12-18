@@ -558,79 +558,91 @@ export default function AppointmentsPage() {
                 <div className="ap-note"><span style={{ color: accent }}><Icon name="users" size={17} /></span><span><strong>Nasıl çalışır?</strong> Randevudaki boş koltuklardan sana uygun olanı seç. Ücretin yolculuk başlamadan önce kişi başı gösterilir.</span></div>
             </section>
 
-            {createOpen && (
-                <div className="ap-overlay" role="dialog" aria-modal="true" aria-label="Randevu oluştur" onMouseDown={(e) => { if (e.target === e.currentTarget) setCreateOpen(false) }}>
-                    <form className="ap-dialog" onSubmit={handleCreateAppointment} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                        <div className="ap-dialog-top">
-                            <div>
-                                <h2>Randevu oluştur</h2>
-                                <p>En fazla 1 hafta (7 gün) sonrasına paylaşımlı randevu açabilirsin.</p>
-                            </div>
-                            <button type="button" className="ap-close" aria-label="Kapat" onClick={() => setCreateOpen(false)}><Icon name="close" size={17} /></button>
-                        </div>
-                        <datalist id="elazig-stops-list">
-                            {ELAZIG_STOPS.map((s) => <option key={s.name} value={s.name} />)}
-                        </datalist>
-                        <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12, fontWeight: 700, color: muted }}>
-                            Nereden
-                            <input
-                                list="elazig-stops-list"
-                                value={createFrom}
-                                onChange={(e) => setCreateFrom(e.target.value)}
-                                placeholder="Örn. Çaydaçıra Mahallesi"
-                                style={{ height: 42, padding: "0 12px", borderRadius: 12, border: "1px solid #17191f18", font: "inherit", fontSize: 13.5, color: ink }}
-                            />
-                        </label>
-                        <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12, fontWeight: 700, color: muted }}>
-                            Nereye
-                            <input
-                                list="elazig-stops-list"
-                                value={createTo}
-                                onChange={(e) => setCreateTo(e.target.value)}
-                                placeholder="Örn. Elazığ Havalimanı"
-                                style={{ height: 42, padding: "0 12px", borderRadius: 12, border: "1px solid #17191f18", font: "inherit", fontSize: 13.5, color: ink }}
-                            />
-                        </label>
-                        <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12, fontWeight: 700, color: muted }}>
-                            Tarih ve saat (en fazla 7 gün)
-                            <input
-                                type="datetime-local"
-                                value={createTime}
-                                min={toLocalInput(new Date())}
-                                max={toLocalInput(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000))}
-                                onChange={(e) => setCreateTime(e.target.value)}
-                                style={{ height: 42, padding: "0 12px", borderRadius: 12, border: "1px solid #17191f18", font: "inherit", fontSize: 13.5, color: ink }}
-                            />
-                        </label>
-                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                            {([2, 3] as const).map((cap) => (
-                                <button
-                                    key={cap}
-                                    type="button"
-                                    onClick={() => setCreateCapacity(cap)}
-                                    style={{
-                                        padding: "10px 12px",
-                                        borderRadius: 12,
-                                        border: createCapacity === cap ? `1.5px solid ${green}` : "1px solid #17191f16",
-                                        background: createCapacity === cap ? "#e8f6ef" : "#fff",
-                                        color: createCapacity === cap ? green : ink,
-                                        fontWeight: 750,
-                                        fontSize: 12.5,
-                                        cursor: "pointer",
-                                    }}
-                                >
-                                    {cap} Kişilik (%{cap === 3 ? 60 : 40}'a kadar)
+            {createOpen && (() => {
+                const fromCoord = myRoute && myRoute.from === createFrom.trim() ? myRoute.fromCoord : guessCoord(createFrom, [38.6748, 39.2225])
+                const toCoord = myRoute && myRoute.to === createTo.trim() ? myRoute.toCoord : guessCoord(createTo, [38.6069, 39.2914])
+                const previewPax: Passenger[] = [
+                    { name: "Siz", isMe: true, from: createFrom || "Nereden", to: createTo || "Nereye", fromCoord, toCoord },
+                ]
+                const planned = planSharedStops(previewPax)
+                return (
+                    <RouteMapModal
+                        stops={planned.stops}
+                        km={planned.km}
+                        title="Randevu oluştur"
+                        subtitle={`En fazla 7 gün · ~${planned.km} km`}
+                        onClose={() => setCreateOpen(false)}
+                        footer={
+                            <form onSubmit={handleCreateAppointment} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                                <datalist id="elazig-stops-list">
+                                    {ELAZIG_STOPS.map((s) => <option key={s.name} value={s.name} />)}
+                                </datalist>
+                                <div className="pt-tile" style={{ padding: "8px 12px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                                    <label style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+                                        <span className="pt-label">Nereden</span>
+                                        <input
+                                            list="elazig-stops-list"
+                                            value={createFrom}
+                                            onChange={(e) => setCreateFrom(e.target.value)}
+                                            placeholder="Örn. Çaydaçıra"
+                                            style={{ border: 0, outline: "none", background: "transparent", font: "inherit", fontSize: 13.5, fontWeight: 650, color: ink, width: "100%" }}
+                                        />
+                                    </label>
+                                    <label style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0, borderLeft: "1px solid rgba(16,17,20,0.08)", paddingLeft: 10 }}>
+                                        <span className="pt-label">Nereye</span>
+                                        <input
+                                            list="elazig-stops-list"
+                                            value={createTo}
+                                            onChange={(e) => setCreateTo(e.target.value)}
+                                            placeholder="Örn. Havalimanı"
+                                            style={{ border: 0, outline: "none", background: "transparent", font: "inherit", fontSize: 13.5, fontWeight: 650, color: ink, width: "100%" }}
+                                        />
+                                    </label>
+                                </div>
+                                <label className="pt-tile" style={{ padding: "9px 12px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                                    <span className="pt-label">Tarih / Saat (max 7 gün)</span>
+                                    <input
+                                        type="datetime-local"
+                                        value={createTime}
+                                        min={toLocalInput(new Date())}
+                                        max={toLocalInput(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000))}
+                                        onChange={(e) => setCreateTime(e.target.value)}
+                                        style={{ border: 0, outline: "none", background: "transparent", fontFamily: "'JetBrains Mono', ui-monospace, monospace", fontSize: 13, fontWeight: 600, color: ink }}
+                                    />
+                                </label>
+                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                                    {([2, 3] as const).map((cap) => (
+                                        <button
+                                            key={cap}
+                                            type="button"
+                                            onClick={() => setCreateCapacity(cap)}
+                                            style={{
+                                                padding: "9px 10px",
+                                                borderRadius: 13,
+                                                border: createCapacity === cap ? `1.5px solid ${green}` : "1px solid rgba(16,17,20,0.10)",
+                                                background: createCapacity === cap ? "rgba(14,138,95,0.12)" : "rgba(255,255,255,0.72)",
+                                                color: createCapacity === cap ? green : ink,
+                                                fontWeight: 700,
+                                                fontSize: 12.5,
+                                                cursor: "pointer",
+                                            }}
+                                        >
+                                            {cap} Kişilik (%{cap === 3 ? 60 : 40}'a kadar)
+                                        </button>
+                                    ))}
+                                </div>
+                                {createErr && <div style={{ fontSize: 12, fontWeight: 650, color: "#b91c1c" }}>{createErr}</div>}
+                                <button type="submit" className="ap-dialog-cta" style={{ borderRadius: 14, padding: "14px 16px", fontSize: 14 }}>
+                                    <Icon name="check" size={17} /> Randevu oluştur
                                 </button>
-                            ))}
-                        </div>
-                        {createErr && <div style={{ fontSize: 12, fontWeight: 650, color: "#b91c1c" }}>{createErr}</div>}
-                        <button type="submit" className="ap-dialog-cta" style={{ marginTop: 2 }}>
-                            <Icon name="check" size={17} /> Randevu oluştur
-                        </button>
-                        <p className="ap-disclaimer">Yolculuğunuza başka bir müşteri eklendiğinde size mesajla bilgi vereceğiz.</p>
-                    </form>
-                </div>
-            )}
+                                <div style={{ textAlign: "center", fontSize: 11, color: muted }}>
+                                    Yolculuğunuza başka bir müşteri eklendiğinde size mesajla bilgi vereceğiz.
+                                </div>
+                            </form>
+                        }
+                    />
+                )
+            })()}
             {(() => {
                 const ride = appointments.find((r) => r.id === openMapId)
                 if (!ride) return null
