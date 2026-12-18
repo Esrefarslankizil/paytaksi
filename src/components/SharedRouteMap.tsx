@@ -427,6 +427,7 @@ export function RouteMapModal({
     fares,
     title,
     subtitle,
+    footer,
     onClose,
 }: {
     stops: Stop[]
@@ -434,6 +435,7 @@ export function RouteMapModal({
     fares?: PassengerFare[]
     title?: string
     subtitle?: string
+    footer?: React.ReactNode
     onClose: () => void
 }) {
     const [narrow, setNarrow] = React.useState(() => typeof window !== "undefined" && window.innerWidth < 640)
@@ -493,15 +495,19 @@ export function RouteMapModal({
                     ))}
                 </div>
 
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 12, flexShrink: 0 }}>
-                    <div>
-                        <div className="pt-label">Toplam mesafe</div>
-                        <div style={{ fontFamily: MONO, fontSize: 20, fontWeight: 600, letterSpacing: "-0.03em" }}>~{km} km · {stops.length} durak</div>
+                {footer ? (
+                    <div style={{ marginTop: 12, flexShrink: 0 }}>{footer}</div>
+                ) : (
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 12, flexShrink: 0 }}>
+                        <div>
+                            <div className="pt-label">Toplam mesafe</div>
+                            <div style={{ fontFamily: MONO, fontSize: 20, fontWeight: 600, letterSpacing: "-0.03em" }}>~{km} km · {stops.length} durak</div>
+                        </div>
+                        <a href={googleMapsRouteUrl(stops)} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "12px 16px", borderRadius: 14, background: ACCENT, color: "#fff", fontSize: 13.5, fontWeight: 700, textDecoration: "none", boxShadow: "0 12px 28px -10px rgba(58,58,244,0.6), inset 0 1px 0 rgba(255,255,255,0.35)" }}>
+                            Şoför için rotayı aç ↗
+                        </a>
                     </div>
-                    <a href={googleMapsRouteUrl(stops)} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "12px 16px", borderRadius: 14, background: ACCENT, color: "#fff", fontSize: 13.5, fontWeight: 700, textDecoration: "none", boxShadow: "0 12px 28px -10px rgba(58,58,244,0.6), inset 0 1px 0 rgba(255,255,255,0.35)" }}>
-                        Şoför için rotayı aç ↗
-                    </a>
-                </div>
+                )}
             </div>
         </div>
     )
