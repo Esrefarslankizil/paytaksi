@@ -51,6 +51,50 @@ export function planSharedStops(passengers: Passenger[]): { stops: Stop[]; km: n
     return { stops: best, km: Math.round(bestKm * 1.3 * 10) / 10 } // 1.3: kuş uçuşu → yaklaşık yol
 }
 
+export function normalFare(km: number) {
+    return Math.max(250, Math.round((50 + km * 45) / 5) * 5)
+}
+
+export type PassengerFare = {
+    soloFare: number
+    sharedFare: number
+    savingsPct: number
+    directKm: number
+}
+
+/**
+ * Seçenek B: Toplam ortak rota üzerinden oransal bölüşüm.
+ * Garanti: Bir yolcunun paylaşımlı ücreti ASLA kendi normal (tekil) ücretini geçemez.
+ */
+export function calculateSharedFares(
+    passengers: Passenger[],
+    totalSharedKm: number,
+    capacity = 2
+): { fares: PassengerFare[]; poolTotal: number } {
+    const directKms = passengers.map((p) => Math.max(1, Math.round(haversineKm(p.fromCoord, p.toCoord) * 1.3 * 10) / 10))
+    const soloFares = directKms.map((km) => normalFare(km))
+    const poolTotal = Math.round(((50 + totalSharedKm * 45) * 1.15) / 5) * 5
+
+    // Henüz tek yolcu varsa, kapasite dolduğundaki tahmini kişi başı payı hesapla
+    const effectiveDivisor = passengers.length === 1 ? Math.max(2, capacity) : 1
+    const sumDirect = directKms.reduce((a, b) => a + b, 0) || 1
+
+    const fares = passengers.map((_, i) => {
+        const soloFare = soloFares[i]
+        const rawShare =
+            passengers.length === 1
+                ? Math.round((poolTotal / effectiveDivisor) / 5) * 5
+                : Math.round((poolTotal * (directKms[i] / sumDirect)) / 5) * 5
+        // KESİN KURAL: Paylaşımlı ücret asla normal ücreti geçemez (her zaman en az 10 TL daha ucuz)
+        const maxAllowed = Math.max(100, Math.min(soloFare - 10, Math.round((soloFare * 0.85) / 5) * 5))
+        const sharedFare = Math.min(maxAllowed, Math.max(100, rawShare))
+        const savingsPct = Math.max(1, Math.round(((soloFare - sharedFare) / soloFare) * 100))
+        return { soloFare, sharedFare, savingsPct, directKm: directKms[i] }
+    })
+
+    return { fares, poolTotal }
+}
+
 /** Şoför için tüm durakları sırasıyla açan Google Haritalar yol tarifi linki */
 export function googleMapsRouteUrl(stops: Stop[]) {
     const f = (c: LatLng) => `${c[0]},${c[1]}`
@@ -257,7 +301,21 @@ const PT_CSS = `
   @media (prefers-reduced-motion: reduce) { .pt-overlay, .pt-card, .pt-live, .pt-map-card { animation: none !important; } }
 `
 
-export function RouteMapModal({ stops, km, title, subtitle, onClose }: { stops: Stop[]; km: number; title?: string; subtitle?: string; onClose: () => void }) {
+export function RouteMapModal({
+    stops,
+    km,
+    fares,
+    title,
+    subtitle,
+    onClose,
+}: {
+    stops: Stop[]
+    km: number
+    fares?: PassengerFare[]
+    title?: string
+    subtitle?: string
+    onClose: () => void
+}) {
     const [narrow, setNarrow] = React.useState(() => typeof window !== "undefined" && window.innerWidth < 640)
     React.useEffect(() => {
         const onResize = () => setNarrow(window.innerWidth < 640)
@@ -307,10 +365,16 @@ export function RouteMapModal({ stops, km, title, subtitle, onClose }: { stops: 
                     {stops.map((s, i) => (
                         <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 0", borderTop: i ? "1px solid rgba(16,17,20,0.06)" : "none" }}>
                             <span style={{ width: 24, height: 24, flex: "none", display: "grid", placeItems: "center", borderRadius: s.kind === "pickup" ? 99 : 7, background: PASSENGER_COLORS[s.passenger], color: "#fff", fontWeight: 800, fontSize: 11.5, fontFamily: MONO }}>{i + 1}</span>
-                            <div style={{ minWidth: 0 }}>
+                            <div style={{ minWidth: 0, flex: 1 }}>
                                 <div className="pt-label" style={{ color: PASSENGER_COLORS[s.passenger] }}>{s.label}</div>
                                 <div style={{ fontSize: 14, fontWeight: 600, letterSpacing: "-0.015em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.address}</div>
                             </div>
+                            {s.kind === "pickup" && fares?.[s.passenger] && (
+                                <div style={{ textAlign: "right", flex: "none" }}>
+                                    <div style={{ fontFamily: MONO, fontSize: 13.5, fontWeight: 700, color: "#0E8A5F" }}>{fares[s.passenger].sharedFare} TL</div>
+                                    <div style={{ fontSize: 10.5, color: "#888b95", textDecoration: "line-through", fontFamily: MONO }}>{fares[s.passenger].soloFare} TL</div>
+                                </div>
+                            )}
                         </div>
                     ))}
                 </div>

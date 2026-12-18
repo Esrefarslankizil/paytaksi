@@ -1,5 +1,5 @@
 import * as React from "react"
-import SharedRouteMap, { RouteMapModal, googleMapsRouteUrl, planSharedStops, type Passenger } from "./SharedRouteMap"
+import SharedRouteMap, { RouteMapModal, calculateSharedFares, googleMapsRouteUrl, planSharedStops, type Passenger } from "./SharedRouteMap"
 
 type Appointment = {
     id: string
@@ -327,9 +327,15 @@ export default function AppointmentsPage() {
                     {filtered.length ? filtered.map((ride) => {
                         const available = ride.capacity - ride.filled
                         const joined = joinedIds.includes(ride.id)
+                        const pax = ridePassengers(ride)
+                        const planned = pax.length ? planSharedStops(pax) : null
+                        const calc = planned ? calculateSharedFares(pax, planned.km, ride.capacity) : null
+                        const displayPrice = calc?.fares[0]?.sharedFare ?? ride.price
+                        const displaySolo = calc?.fares[0]?.soloFare
+                        const displayDiscount = calc?.fares[0]?.savingsPct ?? ride.discount
                         return <article className="ap-card" key={ride.id}>
                             <div className="ap-card-top">
-                                <span className="ap-badge"><i className="ap-badge-dot" /> PAYLAŞIMLI · %{ride.discount} İNDİRİM</span>
+                                <span className="ap-badge"><i className="ap-badge-dot" /> PAYLAŞIMLI · %{displayDiscount} İNDİRİM</span>
                                 <span className="ap-time"><Icon name="clock" size={15} /> {displayTime(ride.time)}</span>
                             </div>
                             <div className="ap-route">
@@ -345,7 +351,10 @@ export default function AppointmentsPage() {
                                         <span className="ap-seat-icons">{Array.from({ length: Math.max(1, Math.min(ride.capacity, 3)) }, (_, index) => <PersonSeat key={index} filled={index < ride.filled} />)}</span>
                                         <span>{ride.filled} / {ride.capacity} kişi</span>
                                     </div>
-                                    <div className="ap-price">{ride.price} <small>TL / kişi</small></div>
+                                    <div className="ap-price">
+                                        {displayPrice} <small>TL / kişi</small>
+                                        {displaySolo && <small style={{ textDecoration: "line-through", marginLeft: 4 }}>{displaySolo} TL</small>}
+                                    </div>
                                 </div>
                                 <button className="ap-join" disabled={joined} onClick={() => { setSelected(ride); setPartySize(1) }}>
                                     {joined ? <><Icon name="check" size={16} /> Katıldınız</> : <>Yolculuğa katıl <Icon name="arrow" size={15} /></>}
@@ -364,23 +373,39 @@ export default function AppointmentsPage() {
             {(() => {
                 const ride = appointments.find((r) => r.id === openMapId)
                 if (!ride) return null
-                const { stops, km } = planSharedStops(ridePassengers(ride))
-                return <RouteMapModal stops={stops} km={km} title={`${ride.from} → ${ride.to}`} subtitle={`${displayTime(ride.time)} · ${ride.filled}/${ride.capacity} kişi`} onClose={() => setOpenMapId(null)} />
+                const pax = ridePassengers(ride)
+                const { stops, km } = planSharedStops(pax)
+                const { fares } = calculateSharedFares(pax, km, ride.capacity)
+                return <RouteMapModal stops={stops} km={km} fares={fares} title={`${ride.from} → ${ride.to}`} subtitle={`${displayTime(ride.time)} · ${ride.filled}/${ride.capacity} kişi`} onClose={() => setOpenMapId(null)} />
             })()}
-            {selected && <div className="ap-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null) }}>
+            {selected && (() => {
+                const basePax = ridePassengers(selected)
+                const withMe = myRoute ? [...basePax, myRoute].slice(0, 3) : basePax
+                const planned = withMe.length ? planSharedStops(withMe) : null
+                const calc = planned ? calculateSharedFares(withMe, planned.km, selected.capacity) : null
+                const myFareObj = calc ? (myRoute ? calc.fares[calc.fares.length - 1] : calc.fares[0]) : null
+                const unitPrice = myFareObj?.sharedFare ?? selected.price
+                return <div className="ap-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null) }}>
                 <section className="ap-dialog" role="dialog" aria-modal="true" aria-labelledby="ap-dialog-title">
                     <div className="ap-dialog-top"><div><h2 id="ap-dialog-title">Randevuya katıl</h2><p>Katılmadan önce yolculuk bilgilerini kontrol et.</p></div><button className="ap-close" aria-label="Kapat" onClick={() => setSelected(null)}><Icon name="close" size={17} /></button></div>
                     <div className="ap-dialog-route">{selected.from}<br /><span style={{ color: accent }}>↓</span><br />{selected.to}<br /><span style={{ color: muted, fontWeight: 500 }}>{displayTime(selected.time)}</span></div>
                     {hasCoords(selected) && <div style={{ marginBottom: 14 }}>
                         <div style={{ fontSize: 11, fontWeight: 750, color: muted, textTransform: "uppercase", letterSpacing: ".08em" }}>{myRoute ? "Katılırsanız ortak rota" : "Randevu rotası"}</div>
-                        <RoutePreview passengers={myRoute ? [...ridePassengers(selected), myRoute].slice(0, 3) : ridePassengers(selected)} height={210} />
+                        <RoutePreview passengers={withMe} height={210} />
                     </div>}
                     <div className="ap-stepper"><span>Katılacak kişi sayısı</span><div className="ap-stepper-controls"><button aria-label="Kişi sayısını azalt" onClick={() => setPartySize(Math.max(1, partySize - 1))}>−</button><strong>{partySize}</strong><button aria-label="Kişi sayısını artır" onClick={() => setPartySize(Math.min(selected.capacity - selected.filled, partySize + 1))}>+</button></div></div>
-                    <div className="ap-dialog-price"><span>Toplam yolculuk ücreti</span><strong>{selected.price * partySize} TL</strong></div>
+                    <div className="ap-dialog-price">
+                        <span>
+                            Toplam yolculuk ücreti
+                            {myFareObj && <small style={{ display: "block", color: green, fontWeight: 700 }}>Normal {myFareObj.soloFare * partySize} TL yerine %{myFareObj.savingsPct} indirimli</small>}
+                        </span>
+                        <strong>{unitPrice * partySize} TL</strong>
+                    </div>
                     <button className="ap-dialog-cta" onClick={confirmJoin}><Icon name="check" size={17} /> Katılımı onayla</button>
                     <p className="ap-disclaimer">Katılım bu cihazda kaydedilir; tüm kullanıcıların ortak listesi için sunucu bağlantısı gerekir.</p>
                 </section>
-            </div>}
+            </div>
+            })()}
         </main>
     )
 }
