@@ -80,26 +80,63 @@ export default function SharedRouteMap({ stops, height = 240, showList = true, r
                 const map = new ym.Map(ref.current, { center: stops[0].coord, zoom: 13, controls: ["zoomControl"] }, { suppressMapOpenBlock: true })
                 mapRef.current = map
 
-                // Ana ekrandaki / şoför ekranındakiyle birebir aynı özel cam pill pin tasarımı
-                const makePin = (label: string, color: string, isDrop: boolean) =>
-                    ym.templateLayoutFactory.createClass(
+                // Ana ekranla aynı cam pill pin — kompakt, aynı noktadaki durakları tek pinde birleştirir, yakınları sağa/sola kaydırır
+                const makePin = (
+                    label: string,
+                    dots: Array<{ color: string; isDrop: boolean }>,
+                    isDrop: boolean,
+                    align: "center" | "left" | "right"
+                ) => {
+                    const tx = align === "left" ? "-88%" : align === "right" ? "-12%" : "-50%"
+                    const dotHtml = dots
+                        .map(
+                            (d) =>
+                                `<span style="width:6px;height:6px;border-radius:${d.isDrop ? "2px" : "99px"};background:${d.color};display:inline-block;"></span>`
+                        )
+                        .join("")
+                    const mainColor = dots[0]?.color || "#3a3af4"
+                    return ym.templateLayoutFactory.createClass(
                         `<div style="position:relative;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;pointer-events:none;">
-                            <div style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 8px;border-radius:999px;background:${isDrop ? "rgba(16,17,20,0.92)" : "rgba(255,255,255,0.96)"};color:${isDrop ? "#ffffff" : "#101114"};font-family:'Inter Tight',system-ui,sans-serif;font-size:11.5px;font-weight:700;white-space:nowrap;box-shadow:0 8px 20px -6px rgba(16,17,24,0.4);border:1px solid ${isDrop ? "rgba(255,255,255,0.22)" : "rgba(16,17,20,0.08)"};">
-                                <span style="width:7px;height:7px;border-radius:${isDrop ? "2px" : "99px"};background:${color};display:inline-block;"></span>
+                            <div style="transform:translateX(${tx === "-50%" ? "0" : align === "left" ? "-28%" : "28%"});display:inline-flex;align-items:center;gap:4px;padding:3px 8px 3px 6px;border-radius:999px;background:${isDrop ? "rgba(16,17,20,0.90)" : "rgba(255,255,255,0.95)"};color:${isDrop ? "#ffffff" : "#101114"};font-family:'Inter Tight',system-ui,sans-serif;font-size:10.5px;font-weight:700;white-space:nowrap;box-shadow:0 6px 16px -6px rgba(16,17,24,0.4);border:1px solid ${isDrop ? "rgba(255,255,255,0.22)" : "rgba(16,17,20,0.08)"};">
+                                ${dotHtml}
                                 <span>${label}</span>
                             </div>
-                            <div style="width:2px;height:7px;background:${color};"></div>
-                            <div style="width:12px;height:12px;border-radius:99px;background:${color};border:2.5px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.35);"></div>
+                            <div style="width:1.5px;height:6px;background:${mainColor};"></div>
+                            <div style="width:10px;height:10px;border-radius:99px;background:${mainColor};border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>
                         </div>`
                     )
+                }
 
-                stops.forEach((s, i) => {
-                    const color = PASSENGER_COLORS[s.passenger] || "#3a3af4"
+                // Aynı veya çok yakın (< 150 m) koordinattaki durakları tek pinde grupla (ör. Y1·Y2 İniş)
+                const groups: Array<{ coord: LatLng; items: Stop[] }> = []
+                for (const s of stops) {
+                    const g = groups.find((x) => haversineKm(x.coord, s.coord) < 0.15)
+                    if (g) g.items.push(s)
+                    else groups.push({ coord: s.coord, items: [s] })
+                }
+
+                groups.forEach((g, idx) => {
+                    // Başka bir gruba yakınsa (< 1.8 km) sağa/sola kaydır ki yazılar çakışmasın
+                    const nearOther = groups.some((o, oi) => oi !== idx && haversineKm(o.coord, g.coord) < 1.8)
+                    const align: "center" | "left" | "right" = nearOther ? (idx % 2 === 0 ? "left" : "right") : "center"
+                    const allDrop = g.items.every((x) => x.kind === "drop")
+                    const allPick = g.items.every((x) => x.kind === "pickup")
+                    const label =
+                        g.items.length === 1
+                            ? `Y${g.items[0].passenger + 1} ${g.items[0].kind === "pickup" ? "Biniş" : "İniş"}`
+                            : allDrop || allPick
+                              ? `${g.items.map((x) => `Y${x.passenger + 1}`).join("·")} ${allPick ? "Biniş" : "İniş"}`
+                              : g.items.map((x) => `Y${x.passenger + 1} ${x.kind === "pickup" ? "B" : "İ"}`).join(" · ")
+                    const dots = g.items.map((x) => ({
+                        color: PASSENGER_COLORS[x.passenger] || "#3a3af4",
+                        isDrop: x.kind === "drop",
+                    }))
+                    const balloon = g.items.map((x) => `<b>${x.label}</b>: ${x.address}`).join("<br/>")
                     map.geoObjects.add(
                         new ym.Placemark(
-                            s.coord,
-                            { hintContent: s.address, balloonContent: `<b>${s.label}</b><br/>${s.address}` },
-                            { iconLayout: makePin(s.label, color, s.kind === "drop"), zIndex: 1200 + i }
+                            g.coord,
+                            { hintContent: g.items.map((x) => x.label).join(" · "), balloonContent: balloon },
+                            { iconLayout: makePin(label, dots, allDrop, align), zIndex: 1200 + idx }
                         )
                     )
                 })
