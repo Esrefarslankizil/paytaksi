@@ -29,6 +29,7 @@ public record DriverLocationDto(double Lat, double Lng);
 public record CancelRideDto(string? Reason);
 public record RecommendRideDto(double PickupLat, double PickupLng, double DestinationLat, double DestinationLng, DateTime? DesiredAt = null);
 public record RateRideDto(string Token, int Rating, string? Comment = null);
+public record RatePassengerDto(int Rating);
 
 [ApiController]
 [Route("api/[controller]")]
@@ -393,6 +394,21 @@ public class RidesController : ControllerBase
             comment = ride.RatingComment,
             message = "Değerlendirmeniz için teşekkür ederiz!"
         });
+    }
+
+    /// <summary>Sürücü yolculuk sonrası yolcuyu 1–5 yıldız ile puanlar (yolcunun profil puanına yansır).</summary>
+    [HttpPost("{id:int}/rate-passenger")]
+    [Authorize(Roles = $"{AppRoles.Taksici},{AppRoles.Admin}")]
+    public async Task<IActionResult> RatePassenger(int id, RatePassengerDto dto)
+    {
+        var ride = await LoadAsync(id);
+        if (ride is null) return NotFound(new { error = "Yolculuk bulunamadı." });
+        if (!await CanAccessAsync(ride)) return StatusCode(403, new { error = "Bu çağrı size atanmış değil." });
+        if (dto.Rating is < 1 or > 5) return BadRequest(new { error = "Puan 1 ile 5 arasında olmalıdır." });
+
+        ride.PassengerRating = dto.Rating;
+        await _db.SaveChangesAsync();
+        return Ok(new { rideId = ride.Id, passengerRating = ride.PassengerRating, message = "Yolcu puanı kaydedildi." });
     }
 
     /// <summary>Manuel tamamlama (otomatik tamamlanmadıysa). Kazanç yalnızca Tamamlandı durumunda yazılır.</summary>

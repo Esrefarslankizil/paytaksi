@@ -611,9 +611,50 @@ export default function RideCompletePage() {
                         )}
 
                         {isCompleted && (
-                            <p className="pt-note" style={{ marginTop: 14, textAlign: "center", background: "rgba(14,138,95,0.10)", color: C.ok }}>
-                                Yolculuk tamamlandı. Durumunuz tekrar <b>Müsait</b>.
-                            </p>
+                            <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+                                <p className="pt-note" style={{ margin: 0, textAlign: "center", background: "rgba(14,138,95,0.10)", color: C.ok }}>
+                                    Yolculuk tamamlandı. Durumunuz tekrar <b>Müsait</b>.
+                                </p>
+                                <div className="pt-tile" style={{ padding: "12px 14px", textAlign: "center" }}>
+                                    <div className="pt-label">Yolcuyu puanla</div>
+                                    <div style={{ display: "inline-flex", gap: 6, marginTop: 6 }}>
+                                        {[1, 2, 3, 4, 5].map((n) => (
+                                            <button
+                                                key={n}
+                                                type="button"
+                                                disabled={busy}
+                                                onClick={async () => {
+                                                    if (!rideId) return
+                                                    setBusy(true)
+                                                    try {
+                                                        const res = await fetch(`${getApiUrl()}/api/rides/${rideId}/rate-passenger`, {
+                                                            method: "POST",
+                                                            headers: { "Content-Type": "application/json", ...authHeaders() },
+                                                            body: JSON.stringify({ rating: n }),
+                                                        })
+                                                        if (res.ok) {
+                                                            setRide((prev: any) => (prev ? { ...prev, passengerRating: n } : prev))
+                                                            setInfoMsg(`Yolcu için ${n} yıldız puan kaydedildi.`)
+                                                        }
+                                                    } finally {
+                                                        setBusy(false)
+                                                    }
+                                                }}
+                                                style={{
+                                                    border: 0,
+                                                    background: "transparent",
+                                                    cursor: "pointer",
+                                                    fontSize: 26,
+                                                    lineHeight: 1,
+                                                    color: n <= Number(ride?.passengerRating || 0) ? "#f59e0b" : "#d4d4d8",
+                                                }}
+                                            >
+                                                ★
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
                         )}
                     </>
                 )}

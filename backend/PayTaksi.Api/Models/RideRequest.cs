@@ -56,4 +56,6 @@ public class RideRequest
     public string? RatingComment { get; set; }
     public DateTime? RatedAt { get; set; }
     public bool RatingLinkSent { get; set; }
+    /// <summary>Sürücünün yolcuya verdiği puan (1–5).</summary>
+    public int? PassengerRating { get; set; }
 }

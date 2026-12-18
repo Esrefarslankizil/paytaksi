@@ -6,7 +6,9 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using PayTaksi.Api.Data;
 using PayTaksi.Api.Models;
 
 namespace PayTaksi.Api.Controllers;
@@ -22,11 +24,13 @@ public class AuthController : ControllerBase
 {
     private readonly UserManager<ApplicationUser> _users;
     private readonly IConfiguration _config;
+    private readonly AppDbContext _db;
 
-    public AuthController(UserManager<ApplicationUser> users, IConfiguration config)
+    public AuthController(UserManager<ApplicationUser> users, IConfiguration config, AppDbContext db)
     {
         _users = users;
         _config = config;
+        _db = db;
     }
 
     private string CreateToken(ApplicationUser user, IList<string> roles)
@@ -206,7 +210,28 @@ public class AuthController : ControllerBase
         var user = id is null ? null : await _users.FindByIdAsync(id);
         if (user is null) return Unauthorized();
         var roles = await _users.GetRolesAsync(user);
-        return Ok(new { user.Id, user.Email, user.FullName, user.PhoneNumber, roles });
+        var phoneDigits = new string((user.PhoneNumber ?? "").Where(char.IsDigit).ToArray());
+        var last10 = phoneDigits.Length >= 10 ? phoneDigits[^10..] : "";
+        double passengerRating = 5.0;
+        int ratingCount = 0;
+        int completedRides = 0;
+        if (last10.Length == 10)
+        {
+            var myRides = await _db.RideRequests
+                .Where(r => r.Status == RideStatus.Completed && r.CustomerPhone != "")
+                .Select(r => new { r.CustomerPhone, r.PassengerRating })
+                .ToListAsync();
+            var matched = myRides.Where(r =>
+            {
+                var d = new string((r.CustomerPhone ?? "").Where(char.IsDigit).ToArray());
+                return d.Length >= 10 && d[^10..] == last10;
+            }).ToList();
+            completedRides = matched.Count;
+            var rated = matched.Where(r => r.PassengerRating.HasValue).Select(r => r.PassengerRating!.Value).ToList();
+            ratingCount = rated.Count;
+            if (ratingCount > 0) passengerRating = Math.Round(rated.Average(), 2);
+        }
+        return Ok(new { user.Id, user.Email, user.FullName, user.PhoneNumber, roles, passengerRating, ratingCount, completedRides });
     }
 
     /// <summary>UPDATE: Giriş yapmış kullanıcının profilini günceller.</summary>

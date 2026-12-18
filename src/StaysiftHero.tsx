@@ -1064,7 +1064,7 @@ export default function StaysiftHero(props: HeroProps) {
     const [cashPhone, setCashPhone] = React.useState("")
     const [phoneErr, setPhoneErr] = React.useState<string | null>(null)
     const [searchWarn, setSearchWarn] = React.useState<string | null>(null)
-    const [authUser, setAuthUser] = React.useState<{ fullName?: string; email?: string; phoneNumber?: string } | null>(null)
+    const [authUser, setAuthUser] = React.useState<{ fullName?: string; email?: string; phoneNumber?: string; passengerRating?: number; ratingCount?: number } | null>(null)
     const [fromCoord, setFromCoord] = React.useState<[number, number]>([38.6748, 39.2225])
     const [toCoord, setToCoord] = React.useState<[number, number]>([38.6748, 39.2225])
     // Randevular sayfasında "katılırsanız ortak rota" haritası için kullanıcının güncel rotasını sakla
@@ -3862,24 +3862,44 @@ export default function StaysiftHero(props: HeroProps) {
                                         <a
                                             className="ss-btn ss-focus"
                                             href="/giris"
-                                            aria-label="Profil"
-                                            title={authUser.fullName || authUser.email || "Profil"}
+                                            aria-label="Profil ve Yolcu Puanı"
+                                            title={`${authUser.fullName || authUser.email || "Profil"} · Yolcu Puanı: ${Number(authUser.passengerRating ?? 5).toFixed(1)}`}
                                             style={{
-                                                width: 36,
                                                 height: 36,
+                                                padding: "0 12px 0 4px",
                                                 borderRadius: 999,
-                                                background: C.ink,
-                                                color: "#fff",
+                                                background: "rgba(255, 255, 255, 0.88)",
+                                                border: "1px solid rgba(16, 17, 20, 0.12)",
+                                                color: C.ink,
                                                 textDecoration: "none",
                                                 fontWeight: 700,
-                                                fontSize: 14,
-                                                display: "grid",
-                                                placeItems: "center",
-                                                boxShadow: "0 4px 12px -4px rgba(16,17,20,0.35)",
+                                                fontSize: 13,
+                                                display: "inline-flex",
+                                                alignItems: "center",
+                                                gap: 7,
+                                                boxShadow: "0 4px 12px -4px rgba(16,17,20,0.18)",
                                                 flex: "none",
                                             }}
                                         >
-                                            {userInitial}
+                                            <span
+                                                style={{
+                                                    width: 28,
+                                                    height: 28,
+                                                    borderRadius: 999,
+                                                    background: C.ink,
+                                                    color: "#fff",
+                                                    display: "grid",
+                                                    placeItems: "center",
+                                                    fontSize: 12.5,
+                                                    fontWeight: 700,
+                                                }}
+                                            >
+                                                {userInitial}
+                                            </span>
+                                            <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontFamily: MONO, fontSize: 12.5 }}>
+                                                <span style={{ color: "#f59e0b" }}>★</span>
+                                                {Number(authUser.passengerRating ?? 5).toFixed(1)}
+                                            </span>
                                         </a>
                                     ) : (
                                         <a

@@ -21,6 +21,9 @@ export interface AuthUser {
     fullName: string
     phoneNumber?: string | null
     roles: string[]
+    passengerRating?: number
+    ratingCount?: number
+    completedRides?: number
 }
 
 export function getApiBase() {
@@ -621,6 +624,45 @@ export default function AuthPage({
                                 <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: "-0.03em", marginTop: 2 }}>{me.fullName}</div>
                             </div>
                         </div>
+
+                        {/* Yolcu Puanı Kartı */}
+                        {(() => {
+                            const score = Number(me.passengerRating ?? 5.0)
+                            const count = Number(me.ratingCount ?? 0)
+                            const ridesCount = Number(me.completedRides ?? 0)
+                            return (
+                                <div
+                                    className="pt-tile"
+                                    style={{
+                                        marginTop: 14,
+                                        padding: "11px 14px",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "space-between",
+                                        gap: 12,
+                                        background: "linear-gradient(145deg, rgba(255,255,255,0.78), rgba(245,158,11,0.08))",
+                                        border: "1px solid rgba(245,158,11,0.22)",
+                                    }}
+                                >
+                                    <div>
+                                        <div className="pt-label">Yolcu puanınız</div>
+                                        <div style={{ fontSize: 12, color: C.ink2, marginTop: 2 }}>
+                                            {count > 0
+                                                ? `${count} sürücü değerlendirmesi · ${ridesCount} yolculuk`
+                                                : ridesCount > 0
+                                                  ? `${ridesCount} tamamlanan yolculuk · Başlangıç puanı`
+                                                  : "Başlangıç puanı · Yolculuk yaptıkça güncellenir"}
+                                        </div>
+                                    </div>
+                                    <div style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 11px", borderRadius: 999, background: "#fff", border: "1px solid rgba(245,158,11,0.28)", boxShadow: "0 4px 12px -6px rgba(245,158,11,0.35)" }}>
+                                        <span style={{ color: "#f59e0b", fontSize: 15, lineHeight: 1 }}>★</span>
+                                        <span style={{ fontFamily: MONO, fontSize: 15, fontWeight: 700, color: C.ink }}>
+                                            {score.toFixed(1)}
+                                        </span>
+                                    </div>
+                                </div>
+                            )
+                        })()}
 
                         {needsPhone && (
                             <div
