@@ -28,6 +28,7 @@ public record CreateRideDto(
 public record DriverLocationDto(double Lat, double Lng);
 public record CancelRideDto(string? Reason);
 public record RecommendRideDto(double PickupLat, double PickupLng, double DestinationLat, double DestinationLng, DateTime? DesiredAt = null);
+public record RateRideDto(string Token, int Rating, string? Comment = null);
 
 [ApiController]
 [Route("api/[controller]")]
@@ -320,6 +321,78 @@ public class RidesController : ControllerBase
 
         await _dispatch.ApplyDriverLocationAsync(ride, dto.Lat, dto.Lng);
         return Ok(new { status = ride.Status, pickedUp = ride.PickedUpAt.HasValue });
+    }
+
+    /// <summary>Sürücü "Müşteriyi Aldım" onayı verir; yolculuk 1 saat sonra otomatik Tamamlandı olarak güncellenir ve müşteriye puanlama linki gider.</summary>
+    [HttpPost("{id:int}/pickup")]
+    [Authorize(Roles = $"{AppRoles.Taksici},{AppRoles.Admin}")]
+    public async Task<IActionResult> ConfirmPickup(int id)
+    {
+        var ride = await LoadAsync(id);
+        if (ride is null) return NotFound(new { error = "Yolculuk bulunamadı." });
+        if (!await CanAccessAsync(ride)) return StatusCode(403, new { error = "Bu çağrı size atanmış değil." });
+        if (ride.Status != RideStatus.Active)
+            return BadRequest(new { error = "Yalnızca aktif yolculukta müşteri alındı onayı verilebilir." });
+
+        ride.PickedUpAt ??= DateTime.Now;
+        await _db.SaveChangesAsync();
+        return Ok(new
+        {
+            rideId = ride.Id,
+            status = ride.Status,
+            pickedUp = true,
+            pickedUpAt = ride.PickedUpAt,
+            autoCompleteAt = ride.PickedUpAt.Value.AddMinutes(RideDispatchService.AutoCompleteAfterPickupMinutes),
+            message = "Müşteri alındı olarak işaretlendi. Yolculuk 1 saat sonra otomatik tamamlanacak ve müşteriye puanlama linki iletilecektir."
+        });
+    }
+
+    /// <summary>Müşteri puanlama sayfası bilgisi (linkteki token ile doğrulanır).</summary>
+    [HttpGet("{id:int}/rate-info")]
+    public async Task<IActionResult> GetRateInfo(int id, [FromQuery(Name = "t")] string? token)
+    {
+        var ride = await LoadAsync(id);
+        if (ride is null || string.IsNullOrEmpty(token) || ride.TrackToken != token)
+            return NotFound(new { error = "Yolculuk bulunamadı." });
+
+        return Ok(new
+        {
+            ride.Id,
+            ride.PickupAddress,
+            ride.DestinationAddress,
+            ride.Status,
+            ride.CompletedAt,
+            ride.DriverRating,
+            ride.RatingComment,
+            ride.RatedAt,
+            driver = ride.AssignedDriver is null
+                ? null
+                : new { ride.AssignedDriver.FullName, ride.AssignedDriver.Plate, ride.AssignedDriver.Station }
+        });
+    }
+
+    /// <summary>Müşteri taksiciyi 1–5 yıldız ile puanlar.</summary>
+    [HttpPost("{id:int}/rate")]
+    public async Task<IActionResult> SubmitRating(int id, RateRideDto dto)
+    {
+        var ride = await LoadAsync(id);
+        if (ride is null || string.IsNullOrEmpty(dto.Token) || ride.TrackToken != dto.Token)
+            return NotFound(new { error = "Yolculuk bulunamadı." });
+        if (dto.Rating is < 1 or > 5)
+            return BadRequest(new { error = "Puan 1 ile 5 arasında olmalıdır." });
+
+        ride.DriverRating = dto.Rating;
+        ride.RatingComment = string.IsNullOrWhiteSpace(dto.Comment) ? null : dto.Comment.Trim()[..Math.Min(dto.Comment.Trim().Length, 400)];
+        ride.RatedAt = DateTime.Now;
+        await _db.SaveChangesAsync();
+
+        return Ok(new
+        {
+            rideId = ride.Id,
+            rating = ride.DriverRating,
+            comment = ride.RatingComment,
+            message = "Değerlendirmeniz için teşekkür ederiz!"
+        });
     }
 
     /// <summary>Manuel tamamlama (otomatik tamamlanmadıysa). Kazanç yalnızca Tamamlandı durumunda yazılır.</summary>

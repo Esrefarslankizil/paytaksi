@@ -128,13 +128,20 @@ public class RideDispatchService
         await _db.SaveChangesAsync();
     }
 
+    public const int AutoCompleteAfterPickupMinutes = 60;
+
     public async Task CompleteAsync(RideRequest ride)
     {
         ride.Status = RideStatus.Completed;
         ride.CompletedAt = DateTime.Now;
         ride.PickedUpAt ??= ride.AcceptedAt ?? DateTime.Now;
         if (ride.AssignedDriver is not null) ride.AssignedDriver.IsBusy = false;
+        var shouldSendRating = !ride.RatingLinkSent && !string.IsNullOrWhiteSpace(ride.CustomerPhone);
+        if (shouldSendRating) ride.RatingLinkSent = true;
         await _db.SaveChangesAsync();
+
+        if (shouldSendRating)
+            await _wa.SendRatingLinkToCustomerAsync(ride);
     }
 
     public static double DistanceMeters(double lat1, double lng1, double lat2, double lng2)
@@ -213,6 +220,12 @@ public class RideWatchdogService : BackgroundService
                 foreach (var r in active.Where(r => r.AcceptedAt.HasValue &&
                              (now - r.AcceptedAt.Value).TotalMinutes > RideDispatchService.PickupTimeoutMinutes))
                     await dispatch.CancelAsync(r, "Müşteriye ulaşılamadı (süre doldu)");
+
+                // Müşteri alındıktan 1 saat (60 dk) sonra yolculuğu otomatik tamamla ve müşteriye puanlama linki gönder
+                var pickedUpActive = await db.RideRequests.Include(r => r.AssignedDriver)
+                    .Where(r => r.Status == RideStatus.Active && r.PickedUpAt != null).ToListAsync(stoppingToken);
+                foreach (var r in pickedUpActive.Where(r => (now - r.PickedUpAt!.Value).TotalMinutes >= RideDispatchService.AutoCompleteAfterPickupMinutes))
+                    await dispatch.CompleteAsync(r);
             }
             catch (Exception ex)
             {

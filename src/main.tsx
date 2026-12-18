@@ -12,9 +12,17 @@ import CookiePolicyPage from "./components/CookiePolicyPage"
 import LegalPage from "./components/LegalPage"
 import ServiceAreasPage from "./components/ServiceAreasPage"
 import Footer from "./components/Footer"
+import AppointmentsPage from "./components/AppointmentsPage"
+import RateDriverPage from "./components/RateDriverPage"
 
 function App() {
     const path = window.location.pathname
+    if (path.startsWith("/randevular")) {
+        return <AppointmentsPage />
+    }
+    if (path.startsWith("/puanla")) {
+        return <RateDriverPage />
+    }
     if (path.startsWith("/admin")) {
         return <AdminApp />
     }

@@ -98,7 +98,11 @@ using (var scope = app.Services.CreateScope())
             "ALTER TABLE `RideRequests` ADD COLUMN `ScheduledAt` datetime(6) NULL;",
             "ALTER TABLE `RideRequests` ADD COLUMN `IsShared` tinyint(1) NOT NULL DEFAULT 0;",
             "ALTER TABLE `RideRequests` ADD COLUMN `PassengerCount` int NOT NULL DEFAULT 1;",
-            "ALTER TABLE `RideRequests` ADD COLUMN `SharedGroupId` varchar(64) NULL;"
+            "ALTER TABLE `RideRequests` ADD COLUMN `SharedGroupId` varchar(64) NULL;",
+            "ALTER TABLE `RideRequests` ADD COLUMN `DriverRating` int NULL;",
+            "ALTER TABLE `RideRequests` ADD COLUMN `RatingComment` longtext NULL;",
+            "ALTER TABLE `RideRequests` ADD COLUMN `RatedAt` datetime(6) NULL;",
+            "ALTER TABLE `RideRequests` ADD COLUMN `RatingLinkSent` tinyint(1) NOT NULL DEFAULT 0;"
         })
         {
             try { await db.Database.ExecuteSqlRawAsync(sql); } catch { }
@@ -126,7 +130,11 @@ using (var scope = app.Services.CreateScope())
             "ALTER TABLE \"RideRequests\" ADD COLUMN \"ScheduledAt\" TEXT NULL;",
             "ALTER TABLE \"RideRequests\" ADD COLUMN \"IsShared\" INTEGER NOT NULL DEFAULT 0;",
             "ALTER TABLE \"RideRequests\" ADD COLUMN \"PassengerCount\" INTEGER NOT NULL DEFAULT 1;",
-            "ALTER TABLE \"RideRequests\" ADD COLUMN \"SharedGroupId\" TEXT NULL;"
+            "ALTER TABLE \"RideRequests\" ADD COLUMN \"SharedGroupId\" TEXT NULL;",
+            "ALTER TABLE \"RideRequests\" ADD COLUMN \"DriverRating\" INTEGER NULL;",
+            "ALTER TABLE \"RideRequests\" ADD COLUMN \"RatingComment\" TEXT NULL;",
+            "ALTER TABLE \"RideRequests\" ADD COLUMN \"RatedAt\" TEXT NULL;",
+            "ALTER TABLE \"RideRequests\" ADD COLUMN \"RatingLinkSent\" INTEGER NOT NULL DEFAULT 0;"
         })
         {
             try { await db.Database.ExecuteSqlRawAsync(sql); } catch { }

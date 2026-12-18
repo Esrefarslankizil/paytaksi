@@ -297,7 +297,7 @@ export default function RideCompletePage() {
         }
     }, [ride?.id, !!driverCoord])
 
-    const callAction = async (action: "accept" | "reject" | "complete" | "cancel") => {
+    const callAction = async (action: "accept" | "reject" | "pickup" | "complete" | "cancel") => {
         if (!rideId || busy) return
         setBusy(true)
         setErr(null)
@@ -322,6 +322,9 @@ export default function RideCompletePage() {
             } else if (action === "cancel") {
                 setRide((prev: any) => (prev ? { ...prev, status: "İptal Edildi" } : prev))
                 setInfoMsg(data.message || "Yolculuk iptal edildi.")
+            } else if (action === "pickup") {
+                setRide((prev: any) => (prev ? { ...prev, pickedUp: true, pickedUpAt: data.pickedUpAt || new Date().toISOString() } : prev))
+                setInfoMsg(data.message || "Müşteri alındı! Yolculuk 1 saat sonra otomatik tamamlanacak ve müşteriye puanlama linki gönderilecek.")
             } else if (action === "complete") {
                 setRide((prev: any) => (prev ? { ...prev, status: "Tamamlandı" } : prev))
                 setInfoMsg(data.message || "Yolculuk tamamlandı! Durumunuz tekrar Müsait.")
@@ -570,6 +573,16 @@ export default function RideCompletePage() {
                                         <span>Alınış konumuna yol tarifi</span>
                                         <Arrow />
                                     </a>
+                                )}
+                                {!ride?.pickedUp ? (
+                                    <button type="button" className="pt-primary" disabled={busy} onClick={() => callAction("pickup")}>
+                                        <span>{busy ? "Onaylanıyor..." : "Müşteriyi aldım"}</span>
+                                        <span className="pt-badge"><Arrow /></span>
+                                    </button>
+                                ) : (
+                                    <div className="pt-tile" style={{ padding: "10px 14px", background: "rgba(14,138,95,0.10)", border: "1px solid rgba(14,138,95,0.25)", color: C.ok, fontSize: 12.5, fontWeight: 650, textAlign: "center" }}>
+                                        Müşteri alındı · 1 saat sonra yolculuk otomatik tamamlanır ve puanlama linki gönderilir
+                                    </div>
                                 )}
                                 <button type="button" className="pt-primary pt-ok" disabled={busy} onClick={() => callAction("complete")}>
                                     <span>{busy ? "Tamamlanıyor..." : "Yolcuyu bıraktım · Bitir"}</span>

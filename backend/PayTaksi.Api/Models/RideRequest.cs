@@ -51,4 +51,9 @@ public class RideRequest
     public int PassengerCount { get; set; } = 1;
     /// <summary>Aynı takside eşleşen paylaşımlı çağrıların ortak grup kimliği.</summary>
     public string? SharedGroupId { get; set; }
+    /// <summary>Yolculuk sonrası müşterinin sürücüye verdiği puan (1–5) ve yorumu.</summary>
+    public int? DriverRating { get; set; }
+    public string? RatingComment { get; set; }
+    public DateTime? RatedAt { get; set; }
+    public bool RatingLinkSent { get; set; }
 }

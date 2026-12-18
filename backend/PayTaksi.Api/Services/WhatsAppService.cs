@@ -276,6 +276,53 @@ public class WhatsAppService
         }
     }
 
+    /// <summary>Yolculuk tamamlandığında müşteriye sürücüyü puanlama linki gönderir.</summary>
+    public async Task<WhatsAppSendResult> SendRatingLinkToCustomerAsync(RideRequest ride)
+    {
+        var to = NormalizePhone(ride.CustomerPhone);
+        var rateUrl = $"https://paytaksi.com.tr/puanla?id={ride.Id}&t={ride.TrackToken}";
+        var driverLabel = ride.AssignedDriver is not null
+            ? $"{ride.AssignedDriver.FullName} ({ride.AssignedDriver.Plate})"
+            : "PayTaksi sürücümüz";
+        var bodyText =
+            $"🚕 *PayTaksi Yolculuğunuz Tamamlandı!*\n" +
+            $"Sürücümüz *{driverLabel}* ile yaptığınız yolculuğu puanlamak için 10 saniyenizi ayırır mısınız?\n" +
+            $"⭐ *Taksiciyi Puanla:* {rateUrl}";
+
+        if (string.IsNullOrWhiteSpace(to) || to.Length < 10)
+            return new WhatsAppSendResult(false, true, bodyText, "Geçersiz müşteri telefonu");
+
+        var phoneNumberId = _config["WhatsApp:PhoneNumberId"];
+        var accessToken = _config["WhatsApp:AccessToken"];
+        var apiVersion = _config["WhatsApp:ApiVersion"] ?? "v21.0";
+        if (string.IsNullOrWhiteSpace(phoneNumberId) || string.IsNullOrWhiteSpace(accessToken) || accessToken.StartsWith("BURAYA_"))
+        {
+            _logger.LogInformation("[WhatsApp PUANLAMA TEST MODU] -> ({Phone}):\n{Body}", to, bodyText);
+            return new WhatsAppSendResult(false, true, bodyText);
+        }
+
+        var url = $"https://graph.facebook.com/{apiVersion}/{phoneNumberId}/messages";
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, url);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            req.Content = new StringContent(
+                JsonSerializer.Serialize(new { messaging_product = "whatsapp", to, type = "text", text = new { body = bodyText, preview_url = true } }),
+                Encoding.UTF8,
+                "application/json");
+            using var res = await _http.SendAsync(req);
+            var respBody = await res.Content.ReadAsStringAsync();
+            if (!res.IsSuccessStatusCode)
+                _logger.LogWarning("Puanlama linki WhatsApp ile gönderilemedi ({Phone}): {Body}", to, respBody);
+            return new WhatsAppSendResult(res.IsSuccessStatusCode, false, bodyText, res.IsSuccessStatusCode ? null : respBody);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Puanlama linki gönderilirken hata oluştu.");
+            return new WhatsAppSendResult(false, false, bodyText, ex.Message);
+        }
+    }
+
     public static string NormalizePhone(string raw)
     {
         var digits = new string(raw.Where(char.IsDigit).ToArray());
