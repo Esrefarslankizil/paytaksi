@@ -1,0 +1,313 @@
+import * as React from "react"
+import SharedRouteMap, { googleMapsRouteUrl, planSharedStops, type Passenger } from "./SharedRouteMap"
+
+type Appointment = {
+    id: string
+    from: string
+    to: string
+    time: string
+    isShared: boolean
+    capacity: number
+    filled: number
+    discount: number
+    price: number
+    createdBy?: string
+    fromLat?: number
+    fromLng?: number
+    toLat?: number
+    toLng?: number
+    ts?: number
+    passengers?: Passenger[]
+}
+
+const STORAGE_KEY = "pt_scheduled_rides_v2"
+const MY_ROUTE_KEY = "pt_my_route_v1"
+const JOINED_KEY = "pt_joined_rides_v1"
+const ink = "#17191f"
+const muted = "#737782"
+const accent = "#3a3af4"
+const green = "#0e8a5f"
+
+const sampleAppointments: Appointment[] = [
+    { id: "seed-4", from: "Çaydaçıra Mahallesi", to: "Elazığ Havalimanı", time: "Yarın · 07:30", fromLat: 38.6622, fromLng: 39.2508, toLat: 38.6069, toLng: 39.2914, isShared: true, capacity: 3, filled: 1, discount: 60, price: 130, createdBy: "Burak Şahin" },
+    { id: "seed-1", from: "Elazığ Merkez", to: "Elazığ Havalimanı", time: "Yarın · 18:30", fromLat: 38.6748, fromLng: 39.2225, toLat: 38.6069, toLng: 39.2914, isShared: true, capacity: 2, filled: 1, discount: 40, price: 210, createdBy: "Elif Yılmaz" },
+    { id: "seed-2", from: "Fethi Sekin Şehir Hastanesi", to: "Elysium Park AVM", time: "Yarın · 19:15", fromLat: 38.6617, fromLng: 39.1567, toLat: 38.6688, toLng: 39.1932, isShared: true, capacity: 3, filled: 2, discount: 60, price: 120, createdBy: "Mert Kaya" },
+    { id: "seed-3", from: "Fırat Üniversitesi", to: "Elazığ Otogar", time: "Yarın · 08:00", fromLat: 38.6766, fromLng: 39.203, toLat: 38.654, toLng: 39.227, isShared: true, capacity: 3, filled: 1, discount: 60, price: 110, createdBy: "Ayşe Demir" },
+]
+
+function hasCoords(r: Appointment) {
+    return r.fromLat != null && r.fromLng != null && r.toLat != null && r.toLng != null
+}
+
+/** Randevudaki mevcut yolcular (oluşturan + katılanlar) */
+function ridePassengers(r: Appointment): Passenger[] {
+    if (!hasCoords(r)) return []
+    const owner: Passenger = { name: r.createdBy || "1. Yolcu", from: r.from, to: r.to, fromCoord: [r.fromLat!, r.fromLng!], toCoord: [r.toLat!, r.toLng!] }
+    return [owner, ...(r.passengers || [])].slice(0, 3)
+}
+
+/** Ana sayfada girilen Nereden → Nereye rotası (katılan yolcunun kendi durakları) */
+function readMyRoute(): Passenger | null {
+    try {
+        const r = JSON.parse(localStorage.getItem(MY_ROUTE_KEY) || "null")
+        if (r && Array.isArray(r.fromCoord) && Array.isArray(r.toCoord)) return { name: "Siz", from: r.from || "Alış noktanız", to: r.to || "Varış noktanız", fromCoord: r.fromCoord, toCoord: r.toCoord }
+    } catch {}
+    return null
+}
+
+function RoutePreview({ passengers, height }: { passengers: Passenger[]; height?: number }) {
+    if (!passengers.length) return <p style={{ fontSize: 12, color: muted }}>Bu randevu için konum bilgisi yok.</p>
+    const { stops, km } = planSharedStops(passengers)
+    return (
+        <div style={{ marginTop: 12 }}>
+            <SharedRouteMap stops={stops} height={height} />
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 10, fontSize: 11.5, color: muted }}>
+                <span>Toplam yaklaşık <b style={{ color: ink }}>{km} km</b> · {stops.length} durak</span>
+                <a href={googleMapsRouteUrl(stops)} target="_blank" rel="noreferrer" style={{ color: accent, fontWeight: 700, textDecoration: "none" }}>Şoför için rotayı aç ↗</a>
+            </div>
+        </div>
+    )
+}
+
+function readAppointments(): Appointment[] {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null")
+        if (Array.isArray(parsed)) return parsed.filter((item) => item && item.id && item.from && item.to)
+    } catch {}
+    return sampleAppointments
+}
+
+function appointmentDate(time: string): Date | null {
+    if (time.startsWith("Bugün") || time.startsWith("Yarın")) return null
+    const parsed = new Date(time.replace(" · ", "T"))
+    return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
+function dayLabel(time: string): "Bugün" | "Yarın" | "Diğer" {
+    if (time.startsWith("Bugün")) return "Bugün"
+    if (time.startsWith("Yarın")) return "Yarın"
+    const date = appointmentDate(time)
+    if (!date) return "Diğer"
+    const today = new Date()
+    const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+    if (date.toDateString() === today.toDateString()) return "Bugün"
+    if (date.toDateString() === tomorrow.toDateString()) return "Yarın"
+    return "Diğer"
+}
+
+function displayTime(time: string): string {
+    if (time.startsWith("Bugün") || time.startsWith("Yarın")) return time
+    const date = appointmentDate(time)
+    if (!date) return time
+    const label = dayLabel(time)
+    const clock = date.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+    if (label !== "Diğer") return `${label} · ${clock}`
+    return `${date.toLocaleDateString("tr-TR", { day: "numeric", month: "short" })} · ${clock}`
+}
+
+function Icon({ name, size = 18 }: { name: "arrow" | "search" | "clock" | "pin" | "users" | "check" | "close"; size?: number }) {
+    const common = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const }
+    if (name === "arrow") return <svg {...common}><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+    if (name === "search") return <svg {...common}><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></svg>
+    if (name === "clock") return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+    if (name === "pin") return <svg {...common}><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></svg>
+    if (name === "users") return <svg {...common}><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM20 8v6M23 11h-6" /></svg>
+    if (name === "check") return <svg {...common}><path d="m5 12 4 4L19 6" /></svg>
+    return <svg {...common}><path d="m18 6-12 12M6 6l12 12" /></svg>
+}
+
+function PersonSeat({ filled }: { filled: boolean }) {
+    return <svg aria-hidden="true" width="19" height="20" viewBox="0 0 20 22" fill="none" style={{ color: filled ? green : "#d5d7dd" }}>
+        <circle cx="10" cy="5.5" r="4" fill="currentColor" />
+        <path d="M2.5 20v-2.3A6.2 6.2 0 0 1 8.7 11.5h2.6a6.2 6.2 0 0 1 6.2 6.2V20H2.5Z" fill="currentColor" />
+    </svg>
+}
+
+export default function AppointmentsPage() {
+    const [appointments, setAppointments] = React.useState<Appointment[]>(readAppointments)
+    const [query, setQuery] = React.useState("")
+    const [day, setDay] = React.useState<"Tümü" | "Bugün" | "Yarın">("Tümü")
+    const [selected, setSelected] = React.useState<Appointment | null>(null)
+    const [openMapId, setOpenMapId] = React.useState<string | null>(null)
+    const myRoute = React.useMemo(readMyRoute, [])
+    const [partySize, setPartySize] = React.useState(1)
+    const [joinedIds, setJoinedIds] = React.useState<string[]>(() => {
+        try {
+            const parsed = JSON.parse(localStorage.getItem(JOINED_KEY) || "[]")
+            return Array.isArray(parsed) ? parsed : []
+        } catch { return [] }
+    })
+
+    const filtered = appointments.filter((ride) => {
+        const text = `${ride.from} ${ride.to}`.toLocaleLowerCase("tr-TR")
+        const matchesQuery = text.includes(query.trim().toLocaleLowerCase("tr-TR"))
+        const matchesDay = day === "Tümü" || dayLabel(ride.time) === day
+        return matchesQuery && matchesDay && ride.isShared && ride.filled < ride.capacity
+    })
+
+    const confirmJoin = () => {
+        if (!selected) return
+        const me: Passenger = myRoute || { name: "Siz", from: selected.from, to: selected.to, fromCoord: [selected.fromLat ?? 38.6748, selected.fromLng ?? 39.2225], toCoord: [selected.toLat ?? 38.6069, selected.toLng ?? 39.2914] }
+        const updated = appointments.map((ride) => ride.id === selected.id ? { ...ride, filled: Math.min(ride.capacity, ride.filled + partySize), passengers: [...(ride.passengers || []), { ...me, name: `${(ride.passengers?.length || 0) + 2}. Yolcu` }] } : ride)
+        const nextJoined = [...new Set([...joinedIds, selected.id])]
+        setAppointments(updated)
+        setJoinedIds(nextJoined)
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
+            localStorage.setItem(JOINED_KEY, JSON.stringify(nextJoined))
+        } catch {}
+        setSelected(null)
+        setPartySize(1)
+    }
+
+    return (
+        <main className="appointments-page">
+            <style>{`
+                * { box-sizing: border-box; }
+                .appointments-page { min-height: 100dvh; background: #f5f4f0; color: ${ink}; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+                .ap-nav { height: 76px; display:flex; align-items:center; justify-content:space-between; max-width:1180px; margin:0 auto; padding:0 28px; }
+                .ap-brand { display:flex; align-items:center; gap:10px; color:${ink}; text-decoration:none; font-size:19px; font-weight:800; letter-spacing:-.055em; }
+                .ap-brand-mark { width:34px; height:34px; border-radius:12px; display:grid; place-items:center; background:${accent}; color:#fff; box-shadow:0 6px 16px #3a3af433; }
+                .ap-back { display:flex; align-items:center; gap:8px; border:1px solid #17191f16; background:#ffffffa8; color:${ink}; border-radius:999px; padding:10px 15px; font-size:13px; font-weight:650; cursor:pointer; }
+                .ap-content { max-width:1180px; margin:0 auto; padding:30px 28px 80px; }
+                .ap-hero { position:relative; overflow:hidden; padding:36px 40px; border-radius:26px; color:#fff; background:linear-gradient(115deg,#191a25 0%,#282844 54%,#3939e8 130%); box-shadow:0 20px 50px #1c1b2d20; }
+                .ap-hero:after { content:""; position:absolute; width:320px; height:320px; right:-55px; top:-165px; border-radius:50%; border:1px solid #ffffff17; box-shadow:0 0 0 38px #ffffff08,0 0 0 78px #ffffff05; }
+                .ap-eyebrow { display:inline-flex; align-items:center; gap:8px; color:#c9c9ff; font-size:11px; text-transform:uppercase; letter-spacing:.12em; font-weight:750; }
+                .ap-eyebrow i { width:7px; height:7px; border-radius:50%; background:#6ee7b7; box-shadow:0 0 12px #6ee7b7; }
+                .ap-hero h1 { position:relative; z-index:1; max-width:600px; margin:12px 0 9px; font-size:clamp(30px,4vw,46px); line-height:1.04; letter-spacing:-.055em; }
+                .ap-hero p { position:relative; z-index:1; max-width:560px; margin:0; color:#d2d2e0; font-size:15px; line-height:1.65; }
+                .ap-hero-tag { position:absolute; z-index:1; right:38px; bottom:34px; display:flex; align-items:center; gap:9px; padding:10px 13px; border:1px solid #ffffff24; border-radius:14px; background:#ffffff12; backdrop-filter:blur(14px); font-size:12px; font-weight:650; }
+                .ap-toolbar { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:28px 0 18px; }
+                .ap-filters { display:flex; gap:6px; padding:5px; border:1px solid #17191f0c; border-radius:999px; background:#eae9e5; }
+                .ap-filter { border:0; border-radius:999px; padding:9px 16px; color:${muted}; background:transparent; font-size:12px; font-weight:700; cursor:pointer; }
+                .ap-filter.active { color:${ink}; background:white; box-shadow:0 2px 8px #17191f12; }
+                .ap-search { width:min(310px,40vw); display:flex; align-items:center; gap:9px; padding:0 14px; height:43px; border:1px solid #17191f12; border-radius:13px; background:#fff; color:#858894; }
+                .ap-search input { width:100%; border:0; outline:0; background:transparent; color:${ink}; font:inherit; font-size:13px; }
+                .ap-count { margin:0 0 12px; color:${muted}; font-size:12px; }
+                .ap-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+                .ap-card { position:relative; padding:21px 21px 17px; border:1px solid #17191f0c; border-radius:20px; background:#fff; box-shadow:0 8px 24px #17191f08; transition:transform .18s ease,box-shadow .18s ease; }
+                .ap-card:hover { transform:translateY(-2px); box-shadow:0 14px 30px #17191f10; }
+                .ap-card-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+                .ap-badge { display:inline-flex; align-items:center; gap:6px; padding:6px 9px; border-radius:999px; color:${green}; background:#e8f6ef; font-size:10px; font-weight:800; letter-spacing:.015em; }
+                .ap-badge-dot { width:6px; height:6px; border-radius:50%; background:${green}; }
+                .ap-time { display:flex; align-items:center; gap:6px; color:#555966; font-size:12px; font-weight:650; }
+                .ap-route { display:grid; grid-template-columns:20px minmax(0,1fr); gap:11px; margin:19px 0 17px; }
+                .ap-route-line { display:flex; flex-direction:column; align-items:center; padding:5px 0; }
+                .ap-route-line b { width:9px; height:9px; border:2px solid ${accent}; border-radius:50%; background:white; }
+                .ap-route-line b:last-child { width:9px; height:9px; border-color:${green}; border-radius:2px; transform:rotate(45deg); }
+                .ap-route-line i { flex:1; min-height:25px; width:1px; border-left:1px dashed #bfc1ca; }
+                .ap-stop small { display:block; margin-bottom:3px; color:#989ba4; font-size:10px; font-weight:750; text-transform:uppercase; letter-spacing:.09em; }
+                .ap-stop strong { display:block; overflow:hidden; color:${ink}; font-size:14px; line-height:1.35; text-overflow:ellipsis; white-space:nowrap; }
+                .ap-stop + .ap-stop { margin-top:14px; }
+                .ap-card-bottom { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:14px; border-top:1px solid #17191f0c; }
+                .ap-owner { display:flex; align-items:center; gap:8px; margin-top:13px; color:#737782; font-size:11px; }
+                .ap-owner-avatar { width:25px; height:25px; display:grid; place-items:center; border-radius:50%; color:${accent}; background:#eeeeff; font-size:10px; font-weight:800; }
+                .ap-owner strong { margin-left:3px; color:${ink}; font-size:11px; font-weight:700; }
+                .ap-seats { display:flex; align-items:center; gap:8px; color:#656976; font-size:11px; font-weight:650; }
+                .ap-seat-icons { display:flex; align-items:center; gap:3px; }
+                .ap-price { display:flex; align-items:baseline; gap:5px; color:${ink}; font-size:21px; font-weight:800; letter-spacing:-.05em; }
+                .ap-price small { color:#888b95; font-size:10px; font-weight:600; letter-spacing:0; }
+                .ap-join { display:flex; align-items:center; justify-content:center; gap:8px; min-width:112px; padding:11px 15px; border:0; border-radius:12px; background:${accent}; color:white; font-size:12px; font-weight:750; cursor:pointer; box-shadow:0 5px 13px #3a3af42e; transition:filter .15s ease,transform .15s ease; }
+                .ap-join:hover { filter:brightness(1.06); transform:translateY(-1px); }
+                .ap-join:disabled { background:#e7e7ed; color:#777985; box-shadow:none; cursor:default; }
+                .ap-empty { grid-column:1/-1; padding:55px 22px; border:1px dashed #17191f24; border-radius:20px; text-align:center; background:#ffffff80; }
+                .ap-empty-mark { width:46px; height:46px; margin:0 auto 12px; display:grid; place-items:center; border-radius:15px; color:${accent}; background:#ededff; }
+                .ap-empty h3 { margin:0 0 6px; font-size:17px; letter-spacing:-.03em; }
+                .ap-empty p { margin:0; color:${muted}; font-size:13px; }
+                .ap-note { display:flex; align-items:flex-start; gap:10px; margin-top:18px; padding:13px 15px; border:1px solid #3a3af41a; border-radius:14px; background:#f0f0ff; color:#585b72; font-size:11px; line-height:1.55; }
+                .ap-note strong { color:${ink}; }
+                .ap-overlay { position:fixed; z-index:20; inset:0; display:grid; place-items:center; padding:20px; background:#17191f70; backdrop-filter:blur(5px); }
+                .ap-dialog { width:min(480px,100%); max-height:calc(100dvh - 40px); overflow-y:auto; padding:24px; border:1px solid #ffffffa0; border-radius:22px; background:#fff; box-shadow:0 24px 80px #10111a40; }
+                .ap-dialog-top { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; }
+                .ap-dialog h2 { margin:0; font-size:21px; letter-spacing:-.045em; }
+                .ap-dialog p { margin:6px 0 0; color:${muted}; font-size:12px; line-height:1.55; }
+                .ap-close { display:grid; place-items:center; width:34px; height:34px; border:0; border-radius:11px; background:#f2f2f4; color:#5f626b; cursor:pointer; }
+                .ap-dialog-route { margin:18px 0; padding:13px; border:1px solid #17191f0c; border-radius:13px; background:#fafaf9; font-size:12px; font-weight:700; line-height:1.7; }
+                .ap-stepper { display:flex; align-items:center; justify-content:space-between; padding:13px 0; border-top:1px solid #17191f0c; border-bottom:1px solid #17191f0c; color:${muted}; font-size:12px; font-weight:650; }
+                .ap-stepper-controls { display:flex; align-items:center; gap:13px; color:${ink}; }
+                .ap-stepper-controls button { width:29px; height:29px; border:1px solid #17191f15; border-radius:10px; background:white; color:${ink}; font-size:17px; cursor:pointer; }
+                .ap-dialog-price { display:flex; justify-content:space-between; align-items:center; margin:16px 0; color:${muted}; font-size:12px; }
+                .ap-dialog-price strong { color:${ink}; font-size:20px; letter-spacing:-.04em; }
+                .ap-dialog-cta { display:flex; width:100%; justify-content:center; align-items:center; gap:8px; padding:13px; border:0; border-radius:12px; background:${green}; color:white; font-size:13px; font-weight:750; cursor:pointer; }
+                .ap-disclaimer { margin:11px 0 0 !important; text-align:center; font-size:10px !important; }
+                @media(max-width:700px) { .ap-nav{height:64px;padding:0 17px}.ap-brand{font-size:17px}.ap-content{padding:18px 16px 50px}.ap-hero{padding:27px 23px 77px;border-radius:21px}.ap-hero-tag{left:22px;right:auto;bottom:20px}.ap-toolbar{align-items:stretch;flex-direction:column}.ap-search{width:100%}.ap-grid{grid-template-columns:1fr}.ap-card{padding:18px}.ap-filter{padding:9px 13px}.ap-count{margin-top:1px} }
+                @media(prefers-reduced-motion:reduce){.ap-card,.ap-join{transition:none}}
+            `}</style>
+
+            <header className="ap-nav">
+                <a href="/" className="ap-brand"><span className="ap-brand-mark"><Icon name="pin" size={19} /></span>paytaksi</a>
+                <button className="ap-back" onClick={() => { window.location.href = "/" }}><span aria-hidden="true">←</span> Ana sayfaya dön</button>
+            </header>
+
+            <section className="ap-content">
+                <div className="ap-hero">
+                    <div className="ap-eyebrow"><i /> Paylaşımlı yolculuklar</div>
+                    <h1>Aynı yöne gidenlerle<br />yolculuğunu paylaş.</h1>
+                    <p>Elazığ’da oluşturulmuş randevulara katıl, yolculuk ücretini paylaş. Sana uygun güzergâhı ve saati seçmen yeterli.</p>
+                    <div className="ap-hero-tag"><Icon name="users" size={17} /> Yolculuk başına %60’a kadar indirim</div>
+                </div>
+
+                <div className="ap-toolbar">
+                    <div className="ap-filters" role="tablist" aria-label="Randevu tarih filtresi">
+                        {(["Tümü", "Bugün", "Yarın"] as const).map((value) => <button key={value} role="tab" aria-selected={day === value} className={`ap-filter ${day === value ? "active" : ""}`} onClick={() => setDay(value)}>{value}</button>)}
+                    </div>
+                    <label className="ap-search"><Icon name="search" size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Güzergâhta ara" aria-label="Güzergâhta ara" /></label>
+                </div>
+
+                <p className="ap-count">{filtered.length} katılmaya açık randevu</p>
+                <div className="ap-grid">
+                    {filtered.length ? filtered.map((ride) => {
+                        const available = ride.capacity - ride.filled
+                        const joined = joinedIds.includes(ride.id)
+                        return <article className="ap-card" key={ride.id}>
+                            <div className="ap-card-top">
+                                <span className="ap-badge"><i className="ap-badge-dot" /> PAYLAŞIMLI · %{ride.discount} İNDİRİM</span>
+                                <span className="ap-time"><Icon name="clock" size={15} /> {displayTime(ride.time)}</span>
+                            </div>
+                            <div className="ap-route">
+                                <div className="ap-route-line"><b /><i /><b /></div>
+                                <div>
+                                    <div className="ap-stop"><small>Nereden</small><strong title={ride.from}>{ride.from}</strong></div>
+                                    <div className="ap-stop"><small>Nereye</small><strong title={ride.to}>{ride.to}</strong></div>
+                                </div>
+                            </div>
+                            <div className="ap-card-bottom">
+                                <div>
+                                    <div className="ap-seats" aria-label={`${ride.filled} / ${ride.capacity} kişi dolu`}>
+                                        <span className="ap-seat-icons">{Array.from({ length: Math.max(1, Math.min(ride.capacity, 3)) }, (_, index) => <PersonSeat key={index} filled={index < ride.filled} />)}</span>
+                                        <span>{ride.filled} / {ride.capacity} kişi</span>
+                                    </div>
+                                    <div className="ap-price">{ride.price} <small>TL / kişi</small></div>
+                                </div>
+                                <button className="ap-join" disabled={joined} onClick={() => { setSelected(ride); setPartySize(1) }}>
+                                    {joined ? <><Icon name="check" size={16} /> Katıldınız</> : <>Yolculuğa katıl <Icon name="arrow" size={15} /></>}
+                                </button>
+                            </div>
+                            <div className="ap-owner"><span className="ap-owner-avatar">{(ride.createdBy || "P").trim().charAt(0).toLocaleUpperCase("tr-TR")}</span><span>Randevuyu oluşturan <strong>{ride.createdBy || "PayTaksi yolcusu"}</strong></span>
+                                {hasCoords(ride) && <button onClick={() => setOpenMapId(openMapId === ride.id ? null : ride.id)} style={{ marginLeft: "auto", border: 0, background: "none", color: accent, fontWeight: 700, fontSize: 11.5, cursor: "pointer" }}>{openMapId === ride.id ? "Haritayı gizle" : "Rotayı haritada gör"}</button>}
+                            </div>
+                            {openMapId === ride.id && <RoutePreview passengers={ridePassengers(ride)} height={200} />}
+                        </article>
+                    }) : <div className="ap-empty"><div className="ap-empty-mark"><Icon name="search" size={21} /></div><h3>Uygun randevu bulamadık</h3><p>Başka bir gün seçebilir veya farklı bir güzergâh arayabilirsin.</p></div>}
+                </div>
+
+                <div className="ap-note"><span style={{ color: accent }}><Icon name="users" size={17} /></span><span><strong>Nasıl çalışır?</strong> Randevudaki boş koltuklardan sana uygun olanı seç. Ücretin yolculuk başlamadan önce kişi başı gösterilir.</span></div>
+            </section>
+
+            {selected && <div className="ap-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null) }}>
+                <section className="ap-dialog" role="dialog" aria-modal="true" aria-labelledby="ap-dialog-title">
+                    <div className="ap-dialog-top"><div><h2 id="ap-dialog-title">Randevuya katıl</h2><p>Katılmadan önce yolculuk bilgilerini kontrol et.</p></div><button className="ap-close" aria-label="Kapat" onClick={() => setSelected(null)}><Icon name="close" size={17} /></button></div>
+                    <div className="ap-dialog-route">{selected.from}<br /><span style={{ color: accent }}>↓</span><br />{selected.to}<br /><span style={{ color: muted, fontWeight: 500 }}>{displayTime(selected.time)}</span></div>
+                    {hasCoords(selected) && <div style={{ marginBottom: 14 }}>
+                        <div style={{ fontSize: 11, fontWeight: 750, color: muted, textTransform: "uppercase", letterSpacing: ".08em" }}>{myRoute ? "Katılırsanız ortak rota" : "Randevu rotası"}</div>
+                        <RoutePreview passengers={myRoute ? [...ridePassengers(selected), myRoute].slice(0, 3) : ridePassengers(selected)} height={210} />
+                    </div>}
+                    <div className="ap-stepper"><span>Katılacak kişi sayısı</span><div className="ap-stepper-controls"><button aria-label="Kişi sayısını azalt" onClick={() => setPartySize(Math.max(1, partySize - 1))}>−</button><strong>{partySize}</strong><button aria-label="Kişi sayısını artır" onClick={() => setPartySize(Math.min(selected.capacity - selected.filled, partySize + 1))}>+</button></div></div>
+                    <div className="ap-dialog-price"><span>Toplam yolculuk ücreti</span><strong>{selected.price * partySize} TL</strong></div>
+                    <button className="ap-dialog-cta" onClick={confirmJoin}><Icon name="check" size={17} /> Katılımı onayla</button>
+                    <p className="ap-disclaimer">Katılım bu cihazda kaydedilir; tüm kullanıcıların ortak listesi için sunucu bağlantısı gerekir.</p>
+                </section>
+            </div>}
+        </main>
+    )
+}

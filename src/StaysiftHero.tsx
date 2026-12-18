@@ -1066,6 +1066,20 @@ export default function StaysiftHero(props: HeroProps) {
     const [authUser, setAuthUser] = React.useState<{ fullName?: string; email?: string; phoneNumber?: string } | null>(null)
     const [fromCoord, setFromCoord] = React.useState<[number, number]>([38.6748, 39.2225])
     const [toCoord, setToCoord] = React.useState<[number, number]>([38.6748, 39.2225])
+    // Randevular sayfasında "katılırsanız ortak rota" haritası için kullanıcının güncel rotasını sakla
+    React.useEffect(() => {
+        try {
+            localStorage.setItem(
+                "pt_my_route_v1",
+                JSON.stringify({
+                    from: uiRef.current.fromInput?.value || "Alış noktanız",
+                    to: uiRef.current.whereInput?.value || "Varış noktanız",
+                    fromCoord,
+                    toCoord,
+                })
+            )
+        } catch {}
+    }, [fromCoord[0], fromCoord[1], toCoord[0], toCoord[1]])
     const [hasFromPicked, setHasFromPicked] = React.useState(false)
     const [hasToPicked, setHasToPicked] = React.useState(false)
     // Giriş yapmadan önce doldurulan Nereden/Nereye bilgisi (giriş sonrası otomatik dolu gelsin)
