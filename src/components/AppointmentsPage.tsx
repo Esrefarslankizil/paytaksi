@@ -118,7 +118,7 @@ function ridePassengers(r: Appointment): Passenger[] {
 function readMyRoute(): Passenger | null {
     try {
         const r = JSON.parse(localStorage.getItem(MY_ROUTE_KEY) || "null")
-        if (r && Array.isArray(r.fromCoord) && Array.isArray(r.toCoord)) return { name: "Siz", from: r.from || "Alış noktanız", to: r.to || "Varış noktanız", fromCoord: r.fromCoord, toCoord: r.toCoord }
+        if (r && Array.isArray(r.fromCoord) && Array.isArray(r.toCoord)) return { name: "Siz", isMe: true, from: r.from || "Alış noktanız", to: r.to || "Varış noktanız", fromCoord: r.fromCoord, toCoord: r.toCoord }
     } catch {}
     return null
 }
@@ -227,8 +227,10 @@ export default function AppointmentsPage() {
 
     const confirmJoin = () => {
         if (!selected) return
-        const me: Passenger = myRoute || { name: "Siz", from: selected.from, to: selected.to, fromCoord: [selected.fromLat ?? 38.6748, selected.fromLng ?? 39.2225], toCoord: [selected.toLat ?? 38.6069, selected.toLng ?? 39.2914] }
-        const updated = appointments.map((ride) => ride.id === selected.id ? { ...ride, filled: Math.min(ride.capacity, ride.filled + partySize), passengers: [...(ride.passengers || []), { ...me, name: `${(ride.passengers?.length || 0) + 2}. Yolcu` }] } : ride)
+        const me: Passenger = myRoute
+            ? { ...myRoute, name: "Siz", isMe: true }
+            : { name: "Siz", isMe: true, from: selected.from, to: selected.to, fromCoord: [selected.fromLat ?? 38.6748, selected.fromLng ?? 39.2225], toCoord: [selected.toLat ?? 38.6069, selected.toLng ?? 39.2914] }
+        const updated = appointments.map((ride) => ride.id === selected.id ? { ...ride, filled: Math.min(ride.capacity, ride.filled + partySize), passengers: [...(ride.passengers || []), me] } : ride)
         const nextJoined = [...new Set([...joinedIds, selected.id])]
         setAppointments(updated)
         setJoinedIds(nextJoined)
@@ -361,9 +363,7 @@ export default function AppointmentsPage() {
                                 {bestMatch.ride.from} → {bestMatch.ride.to}
                             </div>
                             <div style={{ fontSize: 12.5, color: muted, marginTop: 3 }}>
-                                {displayTime(bestMatch.ride.time)} · {bestMatch.ride.filled}/{bestMatch.ride.capacity} kişi · Sizin ücretiniz:{" "}
-                                <strong style={{ color: green }}>{bestMatch.sharedFare} TL</strong>{" "}
-                                <span style={{ textDecoration: "line-through", opacity: 0.7 }}>{bestMatch.soloFare} TL</span>
+                                {displayTime(bestMatch.ride.time)} · {bestMatch.ride.filled}/{bestMatch.ride.capacity} kişi · Ücret katılım ekranında hesaplanır
                             </div>
                         </div>
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -380,7 +380,7 @@ export default function AppointmentsPage() {
                                 disabled={joinedIds.includes(bestMatch.ride.id)}
                                 onClick={() => { setSelected(bestMatch.ride); setPartySize(1) }}
                             >
-                                {joinedIds.includes(bestMatch.ride.id) ? <><Icon name="check" size={16} /> Katıldınız</> : <>{bestMatch.sharedFare} TL · Katıl <Icon name="arrow" size={15} /></>}
+                                {joinedIds.includes(bestMatch.ride.id) ? <><Icon name="check" size={16} /> Katıldınız</> : <>Yolculuğa katıl <Icon name="arrow" size={15} /></>}
                             </button>
                         </div>
                     </div>
@@ -416,9 +416,8 @@ export default function AppointmentsPage() {
                                         <span className="ap-seat-icons">{Array.from({ length: Math.max(1, Math.min(ride.capacity, 3)) }, (_, index) => <PersonSeat key={index} filled={index < ride.filled} />)}</span>
                                         <span>{ride.filled} / {ride.capacity} kişi</span>
                                     </div>
-                                    <div className="ap-price">
-                                        {displayPrice} <small>TL / kişi</small>
-                                        {displaySolo && <small style={{ textDecoration: "line-through", marginLeft: 4 }}>{displaySolo} TL</small>}
+                                    <div style={{ fontSize: 11.5, color: muted, marginTop: 4 }}>
+                                        Ücret katılımda rotanıza göre hesaplanır
                                     </div>
                                 </div>
                                 <button className="ap-join" disabled={joined} onClick={() => { setSelected(ride); setPartySize(1) }}>

@@ -5,8 +5,8 @@ import * as React from "react"
 // toplam yolu en kısa olan sıralama seçilir (en fazla 3 yolcu = 6 durak → 720 permütasyon, anlık).
 
 export type LatLng = [number, number]
-export type Passenger = { name: string; from: string; to: string; fromCoord: LatLng; toCoord: LatLng }
-export type Stop = { kind: "pickup" | "drop"; passenger: number; label: string; address: string; coord: LatLng }
+export type Passenger = { name: string; from: string; to: string; fromCoord: LatLng; toCoord: LatLng; isMe?: boolean }
+export type Stop = { kind: "pickup" | "drop"; passenger: number; isMe?: boolean; label: string; shortLabel: string; address: string; coord: LatLng }
 
 export const PASSENGER_COLORS = ["#3a3af4", "#0e8a5f", "#d97706"]
 
@@ -21,8 +21,11 @@ export function haversineKm(a: LatLng, b: LatLng) {
 export function planSharedStops(passengers: Passenger[]): { stops: Stop[]; km: number } {
     const all: Stop[] = []
     passengers.forEach((p, i) => {
-        all.push({ kind: "pickup", passenger: i, label: `Yolcu ${i + 1} Biniş`, address: p.from, coord: p.fromCoord })
-        all.push({ kind: "drop", passenger: i, label: `Yolcu ${i + 1} İniş`, address: p.to, coord: p.toCoord })
+        const isMe = Boolean(p.isMe || p.name === "Siz")
+        const who = isMe ? "Siz" : `Yolcu ${i + 1}`
+        const shortWho = isMe ? "Siz" : `Y${i + 1}`
+        all.push({ kind: "pickup", passenger: i, isMe, label: `${who} Biniş`, shortLabel: shortWho, address: p.from, coord: p.fromCoord })
+        all.push({ kind: "drop", passenger: i, isMe, label: `${who} İniş`, shortLabel: shortWho, address: p.to, coord: p.toCoord })
     })
     let best: Stop[] = all
     let bestKm = Infinity
@@ -284,10 +287,10 @@ export default function SharedRouteMap({ stops, height = 240, showList = true, r
                     const allPick = g.items.every((x) => x.kind === "pickup")
                     const label =
                         g.items.length === 1
-                            ? `Y${g.items[0].passenger + 1} ${g.items[0].kind === "pickup" ? "Biniş" : "İniş"}`
+                            ? `${g.items[0].shortLabel} ${g.items[0].kind === "pickup" ? "Biniş" : "İniş"}`
                             : allDrop || allPick
-                              ? `${g.items.map((x) => `Y${x.passenger + 1}`).join("·")} ${allPick ? "Biniş" : "İniş"}`
-                              : g.items.map((x) => `Y${x.passenger + 1} ${x.kind === "pickup" ? "B" : "İ"}`).join(" · ")
+                              ? `${g.items.map((x) => x.shortLabel).join("·")} ${allPick ? "Biniş" : "İniş"}`
+                              : g.items.map((x) => `${x.shortLabel} ${x.kind === "pickup" ? "B" : "İ"}`).join(" · ")
                     const dots = g.items.map((x) => ({
                         color: PASSENGER_COLORS[x.passenger] || "#3a3af4",
                         isDrop: x.kind === "drop",
