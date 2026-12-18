@@ -18,6 +18,74 @@ const C = {
 const MONO = "'JetBrains Mono', ui-monospace, monospace"
 const SANS = "'Inter Tight', 'Inter', system-ui, sans-serif"
 
+// ---------- Paylaşımlı randevu rota eşleştirme algoritması ----------
+// Bir kullanıcının (A→B) rotası ile mevcut bir randevunun (C→D) rotasının paylaşılabilir olup olmadığını puanlar.
+// 1) Alış noktaları yakın mı?  (haversine ≤ 2.5 km)
+// 2) Varış noktaları yakın mı? (haversine ≤ 3.5 km)
+// 3) Yön uyumu: iki rotanın pusula yönü (bearing) farkı ≤ 40°
+// 4) Sapma (detour) oranı: iki yolcuyu tek araçla taşımanın en iyi sıralaması (C→A→D→B, C→A→B→D, A→C→…)
+//    tek başına gitmeye göre en fazla %45 uzatmalı
+// 5) Boş koltuk olmalı ve randevu saati geçmemiş olmalı
+// Skor 0–100: yakınlık + yön + sapma ağırlıklı. ≥55 önerilir, ≥75 "Çok uygun".
+type LatLng = [number, number]
+export type RouteMatch = { score: number; pickKm: number; dropKm: number; detour: number; label: string }
+
+const toRad = (d: number) => (d * Math.PI) / 180
+export function haversineKm(a: LatLng, b: LatLng) {
+    const R = 6371
+    const dLat = toRad(b[0] - a[0])
+    const dLng = toRad(b[1] - a[1])
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLng / 2) ** 2
+    return 2 * R * Math.asin(Math.sqrt(h))
+}
+function bearingDeg(a: LatLng, b: LatLng) {
+    const y = Math.sin(toRad(b[1] - a[1])) * Math.cos(toRad(b[0]))
+    const x =
+        Math.cos(toRad(a[0])) * Math.sin(toRad(b[0])) -
+        Math.sin(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.cos(toRad(b[1] - a[1]))
+    return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360
+}
+const pathKm = (pts: LatLng[]) => pts.slice(1).reduce((s, p, i) => s + haversineKm(pts[i], p), 0)
+
+export function matchRoute(userFrom: LatLng, userTo: LatLng, apFrom: LatLng, apTo: LatLng): RouteMatch | null {
+    const pickKm = haversineKm(userFrom, apFrom)
+    const dropKm = haversineKm(userTo, apTo)
+    if (pickKm > 2.5 || dropKm > 3.5) return null
+
+    const directUser = haversineKm(userFrom, userTo)
+    const directAp = haversineKm(apFrom, apTo)
+    let angle = 0
+    if (directUser > 1 && directAp > 1) {
+        const diff = Math.abs(bearingDeg(userFrom, userTo) - bearingDeg(apFrom, apTo))
+        angle = Math.min(diff, 360 - diff)
+        if (angle > 40) return null
+    }
+
+    // Paylaşımlı aracın olası tüm alma/bırakma sıralamaları içinden en kısası
+    const orders: LatLng[][] = [
+        [apFrom, userFrom, apTo, userTo],
+        [apFrom, userFrom, userTo, apTo],
+        [userFrom, apFrom, apTo, userTo],
+        [userFrom, apFrom, userTo, apTo],
+    ]
+    const pooled = Math.min(...orders.map(pathKm))
+    const detourRatio = pooled / Math.max(0.5, Math.max(directUser, directAp))
+    if (detourRatio > 1.45) return null
+
+    const score = Math.max(
+        0,
+        Math.min(100, Math.round(100 - pickKm * 12 - dropKm * 7 - angle * 0.4 - (detourRatio - 1) * 60))
+    )
+    if (score < 55) return null
+    return {
+        score,
+        pickKm: Math.round(pickKm * 10) / 10,
+        dropKm: Math.round(dropKm * 10) / 10,
+        detour: Math.round((detourRatio - 1) * 100),
+        label: score >= 75 ? "Çok uygun" : "Uygun",
+    }
+}
+
 // ---------- data (Elazığ taksi noktaları ve rotaları) ----------
 const HDATA: any = {
     places: [
@@ -900,48 +968,95 @@ export default function StaysiftHero(props: HeroProps) {
             filled: number
             discount: number
             price: number
+            createdBy?: string
+            fromLat?: number
+            fromLng?: number
+            toLat?: number
+            toLng?: number
+            ts?: number
         }>
     >(() => {
         try {
-            const raw = localStorage.getItem("pt_scheduled_rides_v1")
+            const raw = localStorage.getItem("pt_scheduled_rides_v2")
             if (raw) {
                 const parsed = JSON.parse(raw)
                 if (Array.isArray(parsed) && parsed.length > 0) return parsed
             }
         } catch {}
+        const at = (dayOffset: number, h: number, m: number) => {
+            const d = new Date()
+            d.setDate(d.getDate() + dayOffset)
+            d.setHours(h, m, 0, 0)
+            return d.getTime()
+        }
         return [
+            {
+                id: "seed-4",
+                from: "Çaydaçıra Mahallesi",
+                to: "Elazığ Havalimanı",
+                time: "Yarın · 07:30",
+                ts: at(1, 7, 30),
+                fromLat: 38.6622,
+                fromLng: 39.2508,
+                toLat: 38.6069,
+                toLng: 39.2914,
+                isShared: true,
+                capacity: 3,
+                filled: 1,
+                discount: 60,
+                price: 130,
+                createdBy: "Burak Şahin",
+            },
             {
                 id: "seed-1",
                 from: "Elazığ Merkez",
                 to: "Elazığ Havalimanı",
-                time: "Bugün · 18:30",
+                time: "Yarın · 18:30",
+                ts: at(1, 18, 30),
+                fromLat: 38.6748,
+                fromLng: 39.2225,
+                toLat: 38.6069,
+                toLng: 39.2914,
                 isShared: true,
                 capacity: 2,
                 filled: 1,
                 discount: 40,
                 price: 210,
+                createdBy: "Elif Yılmaz",
             },
             {
                 id: "seed-2",
                 from: "Fethi Sekin Şehir Hastanesi",
                 to: "Elysium Park AVM",
-                time: "Bugün · 19:15",
+                time: "Yarın · 19:15",
+                ts: at(1, 19, 15),
+                fromLat: 38.6617,
+                fromLng: 39.1567,
+                toLat: 38.6688,
+                toLng: 39.1932,
                 isShared: true,
                 capacity: 3,
                 filled: 2,
                 discount: 60,
                 price: 120,
+                createdBy: "Mert Kaya",
             },
             {
                 id: "seed-3",
                 from: "Fırat Üniversitesi",
                 to: "Elazığ Otogar",
                 time: "Yarın · 08:00",
+                ts: at(1, 8, 0),
+                fromLat: 38.6766,
+                fromLng: 39.203,
+                toLat: 38.654,
+                toLng: 39.227,
                 isShared: true,
                 capacity: 3,
                 filled: 1,
                 discount: 60,
                 price: 110,
+                createdBy: "Ayşe Demir",
             },
         ]
     })
@@ -1017,6 +1132,25 @@ export default function StaysiftHero(props: HeroProps) {
     }
 
     useEffect(() => {
+        const resumePendingSchedule = () => {
+            try {
+                const pending = JSON.parse(localStorage.getItem("pt_pending_schedule_auth") || "null")
+                if (!pending) return
+                localStorage.removeItem("pt_pending_schedule_auth")
+                setRideWhen("schedule")
+                setIsSharedRide(Boolean(pending.isSharedRide))
+                if (pending.passengerCount === 3 || pending.passengerCount === 2) setPassengerCount(pending.passengerCount)
+                if (pending.scheduledAt) setScheduledAt(pending.scheduledAt)
+                else {
+                    const d = new Date(Date.now() + 60 * 60 * 1000)
+                    d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0)
+                    const pad = (n: number) => String(n).padStart(2, "0")
+                    setScheduledAt(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`)
+                }
+                setCallStep("schedule")
+                setCallModalOpen(true)
+            } catch {}
+        }
         // Sadece ana sayfada (/) ve sekme/oturum başına 1 kez page_view gönder (StrictMode ve F5 şişmesini önler)
         if (window.location.pathname === "/") {
             let alreadyTracked = false
@@ -1060,7 +1194,10 @@ export default function StaysiftHero(props: HeroProps) {
         if (token.startsWith("google_oauth_")) {
             try {
                 const raw = localStorage.getItem("paytaksi_google_user")
-                if (raw) setAuthUser(JSON.parse(raw))
+                if (raw) {
+                    setAuthUser(JSON.parse(raw))
+                    resumePendingSchedule()
+                }
             } catch {}
             return
         }
@@ -1075,6 +1212,7 @@ export default function StaysiftHero(props: HeroProps) {
                         return
                     }
                     setAuthUser(u)
+                    resumePendingSchedule()
                 }
             })
             .catch(() => {})
@@ -4803,6 +4941,82 @@ export default function StaysiftHero(props: HeroProps) {
                                 ? sharedUnitPrice
                                 : privateSchedulePrice
                             : basePrice
+                    // Kullanıcının Nereden→Nereye rotasına uygun açık paylaşımlı randevular (rota eşleştirme algoritması)
+                    const routeMatches = savedAppointments
+                        .filter(
+                            (ap) =>
+                                ap.isShared &&
+                                ap.filled < ap.capacity &&
+                                (!ap.ts || ap.ts > Date.now()) &&
+                                ap.fromLat != null && ap.fromLng != null && ap.toLat != null && ap.toLng != null
+                        )
+                        .map((ap) => ({
+                            ap,
+                            m: matchRoute(fromCoord, toCoord, [ap.fromLat!, ap.fromLng!], [ap.toLat!, ap.toLng!]),
+                        }))
+                        .filter((x): x is { ap: (typeof savedAppointments)[number]; m: RouteMatch } => !!x.m)
+                        .sort((a, b) => b.m.score - a.m.score)
+                    const joinAppointment = (ap: (typeof savedAppointments)[number]) => {
+                        setRideWhen("schedule")
+                        setIsSharedRide(ap.isShared)
+                        setPassengerCount(ap.capacity >= 3 ? 3 : 2)
+                        if (ap.ts) {
+                            const d = new Date(ap.ts)
+                            const pad = (n: number) => String(n).padStart(2, "0")
+                            setScheduledAt(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`)
+                        }
+                        if (authUser?.phoneNumber && !cashPhone) setCashPhone(authUser.phoneNumber)
+                        setCallStep("cash-phone")
+                        setPhoneErr(null)
+                    }
+                    const renderMatchCard = (ap: (typeof savedAppointments)[number], m: RouteMatch) => (
+                        <div
+                            key={`match-${ap.id}`}
+                            style={{
+                                padding: "10px 12px",
+                                borderRadius: 14,
+                                border: "1.5px solid rgba(14,138,95,0.35)",
+                                background: "linear-gradient(145deg, rgba(14,138,95,0.10), rgba(14,138,95,0.03))",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 10,
+                            }}
+                        >
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 700, color: "#0E8A5F" }}>
+                                    <span style={{ padding: "2px 7px", borderRadius: 999, background: "#0E8A5F", color: "#fff" }}>
+                                        {m.label} · %{m.score}
+                                    </span>
+                                    <span>Rotanıza uygun randevu</span>
+                                </div>
+                                <div style={{ fontSize: 13, fontWeight: 700, color: C.ink, marginTop: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                    {ap.from} → {ap.to}
+                                </div>
+                                <div style={{ fontSize: 11, color: C.ink2, marginTop: 2 }}>
+                                    <span style={{ fontFamily: MONO }}>{ap.time}</span> · Alış {m.pickKm} km · Varış {m.dropKm} km yakın · {ap.filled}/{ap.capacity} kişi
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => joinAppointment(ap)}
+                                style={{
+                                    flex: "none",
+                                    padding: "8px 12px",
+                                    borderRadius: 999,
+                                    border: 0,
+                                    background: "#0E8A5F",
+                                    color: "#fff",
+                                    fontSize: 12,
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                    whiteSpace: "nowrap",
+                                }}
+                            >
+                                -%{ap.discount} · Katıl
+                            </button>
+                        </div>
+                    )
                     const rawMemberPrice = Math.round(basePrice * 0.85)
                     // 10 TL yukarı yuvarlama (ör. 211 -> 220, 213 -> 220, 250 -> 250)
                     const memberPrice = Math.max(210, Math.ceil(rawMemberPrice / 10) * 10)
@@ -5232,21 +5446,38 @@ export default function StaysiftHero(props: HeroProps) {
                                             type="button"
                                             className="pt-btn"
                                             onClick={() => {
+                                                if (!authUser) {
+                                                    try {
+                                                        localStorage.setItem("pt_pending_schedule_auth", JSON.stringify({
+                                                            isSharedRide,
+                                                            passengerCount,
+                                                            scheduledAt,
+                                                        }))
+                                                    } catch {}
+                                                    window.location.href = "/giris"
+                                                    return
+                                                }
                                                 const newItem = {
                                                     id: `u-${Date.now()}`,
                                                     from: fromName,
                                                     to: toName,
                                                     time: scheduledAt ? scheduledAt.replace("T", " · ") : "Planlı",
                                                     isShared: isSharedRide,
-                                                    capacity: isSharedRide ? 3 : 1,
-                                                    filled: isSharedRide ? passengerCount : 1,
+                                                    capacity: isSharedRide ? passengerCount : 1,
+                                                    filled: 1,
                                                     discount: isSharedRide ? (passengerCount >= 3 ? 60 : 40) : 5,
                                                     price: effectivePrice,
+                                                    createdBy: authUser.fullName || authUser.email || "PayTaksi kullanıcısı",
+                                                    fromLat: fromCoord[0],
+                                                    fromLng: fromCoord[1],
+                                                    toLat: toCoord[0],
+                                                    toLng: toCoord[1],
+                                                    ts: scheduledAt ? new Date(scheduledAt).getTime() : undefined,
                                                 }
                                                 const nextList = [newItem, ...savedAppointments].slice(0, 8)
                                                 setSavedAppointments(nextList)
                                                 try {
-                                                    localStorage.setItem("pt_scheduled_rides_v1", JSON.stringify(nextList))
+                                                    localStorage.setItem("pt_scheduled_rides_v2", JSON.stringify(nextList))
                                                 } catch {}
                                                 if (authUser?.phoneNumber && !cashPhone) {
                                                     setCashPhone(authUser.phoneNumber)
@@ -5276,6 +5507,13 @@ export default function StaysiftHero(props: HeroProps) {
                                             </span>
                                             <span style={{ fontFamily: MONO }}>{effectivePrice} TL →</span>
                                         </button>
+
+                                        {/* Rotanıza uygun randevular (algoritma önerisi) */}
+                                        {routeMatches.length > 0 && (
+                                            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                                {routeMatches.slice(0, 3).map(({ ap, m }) => renderMatchCard(ap, m))}
+                                            </div>
+                                        )}
 
                                         {/* Mevcut / Daha Önceki Randevular */}
                                         <div style={{ marginTop: 4 }}>
@@ -5525,6 +5763,11 @@ export default function StaysiftHero(props: HeroProps) {
                                                 </div>
                                             </div>
                                         </div>
+
+                                        {/* Rotaya uygun paylaşımlı randevu önerisi */}
+                                        {routeMatches.length > 0 && (
+                                            <div style={{ marginTop: 10 }}>{renderMatchCard(routeMatches[0].ap, routeMatches[0].m)}</div>
+                                        )}
 
                                         {/* Ücret */}
                                         <div
