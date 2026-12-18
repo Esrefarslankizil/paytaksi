@@ -1,5 +1,5 @@
 import * as React from "react"
-import SharedRouteMap, { googleMapsRouteUrl, planSharedStops, type Passenger } from "./SharedRouteMap"
+import SharedRouteMap, { RouteMapModal, googleMapsRouteUrl, planSharedStops, type Passenger } from "./SharedRouteMap"
 
 type Appointment = {
     id: string
@@ -284,9 +284,8 @@ export default function AppointmentsPage() {
                                 </button>
                             </div>
                             <div className="ap-owner"><span className="ap-owner-avatar">{(ride.createdBy || "P").trim().charAt(0).toLocaleUpperCase("tr-TR")}</span><span>Randevuyu oluşturan <strong>{ride.createdBy || "PayTaksi yolcusu"}</strong></span>
-                                {hasCoords(ride) && <button onClick={() => setOpenMapId(openMapId === ride.id ? null : ride.id)} style={{ marginLeft: "auto", border: 0, background: "none", color: accent, fontWeight: 700, fontSize: 11.5, cursor: "pointer" }}>{openMapId === ride.id ? "Haritayı gizle" : "Rotayı haritada gör"}</button>}
+                                {hasCoords(ride) && <button onClick={() => setOpenMapId(ride.id)} style={{ marginLeft: "auto", border: 0, background: "none", color: accent, fontWeight: 700, fontSize: 11.5, cursor: "pointer" }}>Rotayı haritada gör</button>}
                             </div>
-                            {openMapId === ride.id && <RoutePreview passengers={ridePassengers(ride)} height={200} />}
                         </article>
                     }) : <div className="ap-empty"><div className="ap-empty-mark"><Icon name="search" size={21} /></div><h3>Uygun randevu bulamadık</h3><p>Başka bir gün seçebilir veya farklı bir güzergâh arayabilirsin.</p></div>}
                 </div>
@@ -294,6 +293,12 @@ export default function AppointmentsPage() {
                 <div className="ap-note"><span style={{ color: accent }}><Icon name="users" size={17} /></span><span><strong>Nasıl çalışır?</strong> Randevudaki boş koltuklardan sana uygun olanı seç. Ücretin yolculuk başlamadan önce kişi başı gösterilir.</span></div>
             </section>
 
+            {(() => {
+                const ride = appointments.find((r) => r.id === openMapId)
+                if (!ride) return null
+                const { stops, km } = planSharedStops(ridePassengers(ride))
+                return <RouteMapModal stops={stops} km={km} title={`${ride.from} → ${ride.to}`} subtitle={`${displayTime(ride.time)} · ${ride.filled}/${ride.capacity} kişi`} onClose={() => setOpenMapId(null)} />
+            })()}
             {selected && <div className="ap-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null) }}>
                 <section className="ap-dialog" role="dialog" aria-modal="true" aria-labelledby="ap-dialog-title">
                     <div className="ap-dialog-top"><div><h2 id="ap-dialog-title">Randevuya katıl</h2><p>Katılmadan önce yolculuk bilgilerini kontrol et.</p></div><button className="ap-close" aria-label="Kapat" onClick={() => setSelected(null)}><Icon name="close" size={17} /></button></div>

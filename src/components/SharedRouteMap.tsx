@@ -60,7 +60,7 @@ export function googleMapsRouteUrl(stops: Stop[]) {
     return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${dest}${way ? `&waypoints=${encodeURIComponent(way)}` : ""}&travelmode=driving`
 }
 
-export default function SharedRouteMap({ stops, height = 240 }: { stops: Stop[]; height?: number }) {
+export default function SharedRouteMap({ stops, height = 240, showList = true, radius = 14 }: { stops: Stop[]; height?: number | string; showList?: boolean; radius?: number }) {
     const ref = React.useRef<HTMLDivElement | null>(null)
     const mapRef = React.useRef<any>(null)
     const key = stops.map((s) => s.coord.join(",")).join("|")
@@ -79,7 +79,8 @@ export default function SharedRouteMap({ stops, height = 240 }: { stops: Stop[];
                 try { mapRef.current?.destroy() } catch {}
                 const map = new ym.Map(ref.current, { center: stops[0].coord, zoom: 13, controls: ["zoomControl"] }, { suppressMapOpenBlock: true })
                 mapRef.current = map
-
+                // Açılış animasyonu bitince haritayı kart boyutuna oturt
+                setTimeout(() => { try { map.container.fitToViewport() } catch {} }, 450)
                 // Gerçek yol rotası (duraklar sırasıyla)
                 const route = new ym.multiRouter.MultiRoute(
                     { referencePoints: stops.map((s) => s.coord), params: { routingMode: "auto" } },
@@ -111,8 +112,8 @@ export default function SharedRouteMap({ stops, height = 240 }: { stops: Stop[];
 
     return (
         <div>
-            <div ref={ref} style={{ width: "100%", height, borderRadius: 14, overflow: "hidden", background: "#e9e8e3" }} />
-            <ol style={{ listStyle: "none", margin: "10px 0 0", padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+            <div ref={ref} style={{ width: "100%", height, borderRadius: radius, overflow: "hidden", background: "#e9e8e3" }} />
+            {showList && <ol style={{ listStyle: "none", margin: "10px 0 0", padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
                 {stops.map((s, i) => (
                     <li key={i} style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 12 }}>
                         <span style={{ width: 22, height: 22, flex: "none", display: "grid", placeItems: "center", borderRadius: s.kind === "pickup" ? 99 : 6, background: PASSENGER_COLORS[s.passenger], color: "#fff", fontWeight: 800, fontSize: 11 }}>{i + 1}</span>
@@ -120,7 +121,115 @@ export default function SharedRouteMap({ stops, height = 240 }: { stops: Stop[];
                         <span style={{ color: "#555966", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.address}</span>
                     </li>
                 ))}
-            </ol>
+            </ol>}
+        </div>
+    )
+}
+
+// ---------- Ana ekrandaki "Haritadan Konum Seç" kartıyla aynı tasarım (pt-* buzlu cam) ----------
+const SANS = "'Inter Tight', 'Inter', system-ui, sans-serif"
+const MONO = "'JetBrains Mono', ui-monospace, monospace"
+const INK = "#101114"
+const ACCENT = "#3A3AF4"
+const PT_CSS = `
+  @keyframes ptFade { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes ptIn { from { opacity: 0; transform: translateY(14px) scale(.98) } to { opacity: 1; transform: none } }
+  @keyframes ptMapExpand { 0% { opacity: 0; transform: scale(0.66) translateY(-10px); border-radius: 36px; } 100% { opacity: 1; transform: scale(1) translateY(0); } }
+  @keyframes ptPulse { 0% { box-shadow: 0 0 0 0 rgba(34,197,94,.55) } 100% { box-shadow: 0 0 0 7px rgba(34,197,94,0) } }
+  .pt-map-card { transform-origin: 50% 42%; animation: ptMapExpand .42s cubic-bezier(0.16, 1, 0.3, 1) both !important; will-change: transform, opacity; }
+  .pt-overlay { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 16px;
+    background: radial-gradient(120% 90% at 50% 10%, rgba(241,239,234,0.06), rgba(16,17,20,0.38));
+    backdrop-filter: blur(6px) saturate(120%); -webkit-backdrop-filter: blur(6px) saturate(120%); animation: ptFade .25s ease-out both; }
+  .pt-card { position: relative; isolation: isolate; overflow: hidden; width: 100%; max-width: 440px; box-sizing: border-box; padding: 22px; border-radius: 30px;
+    font-family: ${SANS}; color: ${INK};
+    background: linear-gradient(155deg, rgba(255,255,255,0.74) 0%, rgba(247,247,250,0.52) 48%, rgba(236,237,243,0.44) 100%);
+    backdrop-filter: blur(40px) saturate(190%) brightness(1.04); -webkit-backdrop-filter: blur(40px) saturate(190%) brightness(1.04);
+    border: 1px solid rgba(255,255,255,0.78);
+    box-shadow: 0 40px 100px -24px rgba(16,17,24,0.45), 0 12px 30px -12px rgba(16,17,24,0.18), 0 0 0 0.5px rgba(16,17,20,0.08), inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -1px 0 rgba(255,255,255,0.35);
+    animation: ptIn .45s cubic-bezier(.2,.8,.2,1) both; }
+  .pt-card::after { content: ""; position: absolute; inset: 0 0 52% 0; z-index: -1; pointer-events: none; background: linear-gradient(180deg, rgba(255,255,255,0.5), rgba(255,255,255,0)); }
+  .pt-glow { position: absolute; z-index: -1; pointer-events: none; width: 300px; height: 300px; top: -150px; right: -110px; border-radius: 50%; background: radial-gradient(circle, rgba(58,58,244,0.22), rgba(58,58,244,0) 65%); }
+  .pt-close { position: absolute; top: 16px; right: 16px; z-index: 2; width: 32px; height: 32px; border-radius: 999px; padding: 0; display: grid; place-items: center; cursor: pointer;
+    background: rgba(255,255,255,0.5); border: 1px solid rgba(255,255,255,0.85); box-shadow: inset 0 1px 0 #fff, 0 2px 8px rgba(16,17,20,0.08); transition: transform .3s cubic-bezier(.2,.8,.2,1), background .2s; }
+  .pt-close:hover { background: rgba(255,255,255,0.88); transform: rotate(90deg) }
+  .pt-ic { width: 46px; height: 46px; flex: none; border-radius: 15px; display: grid; place-items: center; color: ${ACCENT};
+    background: linear-gradient(160deg, rgba(255,255,255,0.9), rgba(58,58,244,0.10)); border: 1px solid rgba(255,255,255,0.9); box-shadow: inset 0 1px 0 #fff, 0 6px 16px -6px rgba(58,58,244,0.35); }
+  .pt-eyebrow { display: flex; align-items: center; gap: 7px; font-family: ${MONO}; font-size: 11px; color: #5B5D66; letter-spacing: 0.01em; }
+  .pt-live { width: 7px; height: 7px; border-radius: 99px; background: #22c55e; flex: none; animation: ptPulse 1.6s ease-out infinite; }
+  .pt-tile { display: block; border-radius: 18px; background: rgba(255,255,255,0.5); border: 1px solid rgba(255,255,255,0.88);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 1px 2px rgba(16,17,20,0.04), 0 8px 20px -14px rgba(16,17,20,0.18); }
+  .pt-label { font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #6B6D75; }
+  @media (prefers-reduced-motion: reduce) { .pt-overlay, .pt-card, .pt-live, .pt-map-card { animation: none !important; } }
+`
+
+export function RouteMapModal({ stops, km, title, subtitle, onClose }: { stops: Stop[]; km: number; title?: string; subtitle?: string; onClose: () => void }) {
+    const [narrow, setNarrow] = React.useState(() => typeof window !== "undefined" && window.innerWidth < 640)
+    React.useEffect(() => {
+        const onResize = () => setNarrow(window.innerWidth < 640)
+        const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose()
+        window.addEventListener("resize", onResize)
+        window.addEventListener("keydown", onKey)
+        return () => {
+            window.removeEventListener("resize", onResize)
+            window.removeEventListener("keydown", onKey)
+        }
+    }, [onClose])
+
+    return (
+        <div className="pt-overlay" role="dialog" aria-modal="true" aria-label="Rotayı haritada gör" style={narrow ? { padding: 0, alignItems: "stretch" } : undefined} onClick={onClose}>
+            <style>{PT_CSS}</style>
+            <div
+                className="pt-card pt-map-card"
+                style={
+                    narrow
+                        ? { width: "100vw", maxWidth: "100vw", height: "100dvh", borderRadius: 0, padding: "16px 14px 16px", display: "flex", flexDirection: "column", background: "rgba(248, 247, 244, 0.96)", backdropFilter: "none", WebkitBackdropFilter: "none", overflowY: "auto" }
+                        : { maxWidth: 540, padding: 22, maxHeight: "calc(100dvh - 32px)", overflowY: "auto" }
+                }
+                onClick={(e) => e.stopPropagation()}
+            >
+                {!narrow && <span className="pt-glow" aria-hidden="true" />}
+                <button type="button" className="pt-close" aria-label="Kapat" style={narrow ? { top: 14, right: 14, width: 38, height: 38 } : undefined} onClick={onClose}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#101114" strokeWidth="2.4" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
+                </button>
+
+                <div style={{ display: "flex", alignItems: "center", gap: 12, paddingRight: 44, flexShrink: 0 }}>
+                    <span className="pt-ic" style={{ width: 46, height: 46 }}>
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                            <circle cx="6" cy="18" r="2.2" /><circle cx="18" cy="6" r="2.2" /><path d="M8 17h5a3 3 0 0 0 0-6h-2a3 3 0 0 1 0-6h5" />
+                        </svg>
+                    </span>
+                    <div style={{ minWidth: 0 }}>
+                        <div className="pt-eyebrow" style={{ fontSize: 11.5 }}><span className="pt-live" />{subtitle || "Paylaşımlı yolculuk rotası"}</div>
+                        <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: "-0.03em", marginTop: 2 }}>{title || "Rotayı Haritada Gör"}</div>
+                    </div>
+                </div>
+
+                <div style={{ marginTop: 14, flex: narrow ? 1 : "none", height: narrow ? "auto" : 290, minHeight: narrow ? 260 : 290, borderRadius: 20, overflow: "hidden", border: "1px solid rgba(16,17,20,0.12)", boxShadow: "0 10px 26px -14px rgba(16,17,24,0.22)", position: "relative" }}>
+                    <SharedRouteMap stops={stops} height="100%" showList={false} radius={0} />
+                </div>
+
+                <div className="pt-tile" style={{ marginTop: 12, padding: "6px 14px", flexShrink: 0 }}>
+                    {stops.map((s, i) => (
+                        <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 0", borderTop: i ? "1px solid rgba(16,17,20,0.06)" : "none" }}>
+                            <span style={{ width: 24, height: 24, flex: "none", display: "grid", placeItems: "center", borderRadius: s.kind === "pickup" ? 99 : 7, background: PASSENGER_COLORS[s.passenger], color: "#fff", fontWeight: 800, fontSize: 11.5, fontFamily: MONO }}>{i + 1}</span>
+                            <div style={{ minWidth: 0 }}>
+                                <div className="pt-label" style={{ color: PASSENGER_COLORS[s.passenger] }}>{s.label}</div>
+                                <div style={{ fontSize: 14, fontWeight: 600, letterSpacing: "-0.015em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.address}</div>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 12, flexShrink: 0 }}>
+                    <div>
+                        <div className="pt-label">Toplam mesafe</div>
+                        <div style={{ fontFamily: MONO, fontSize: 20, fontWeight: 600, letterSpacing: "-0.03em" }}>~{km} km · {stops.length} durak</div>
+                    </div>
+                    <a href={googleMapsRouteUrl(stops)} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "12px 16px", borderRadius: 14, background: ACCENT, color: "#fff", fontSize: 13.5, fontWeight: 700, textDecoration: "none", boxShadow: "0 12px 28px -10px rgba(58,58,244,0.6), inset 0 1px 0 rgba(255,255,255,0.35)" }}>
+                        Şoför için rotayı aç ↗
+                    </a>
+                </div>
+            </div>
         </div>
     )
 }
