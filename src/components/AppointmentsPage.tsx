@@ -20,7 +20,7 @@ type Appointment = {
     passengers?: Passenger[]
 }
 
-const STORAGE_KEY = "pt_scheduled_rides_v2"
+const STORAGE_KEY = "pt_scheduled_rides_v3"
 const MY_ROUTE_KEY = "pt_my_route_v1"
 const JOINED_KEY = "pt_joined_rides_v1"
 const ink = "#17191f"
@@ -34,8 +34,8 @@ const sampleAppointments: Appointment[] = [
         from: "Çaydaçıra Mahallesi",
         to: "Elazığ Havalimanı",
         time: "Yarın · 07:30",
-        fromLat: 38.6622,
-        fromLng: 39.2508,
+        fromLat: 38.6615,
+        fromLng: 39.166,
         toLat: 38.6069,
         toLng: 39.2914,
         isShared: true,
@@ -45,7 +45,7 @@ const sampleAppointments: Appointment[] = [
         price: 130,
         createdBy: "Burak Şahin",
         passengers: [
-            { name: "Zeynep Arslan", from: "Ataşehir Mahallesi", to: "Elazığ Havalimanı", fromCoord: [38.6512, 39.2615], toCoord: [38.6069, 39.2914] },
+            { name: "Zeynep Arslan", from: "Elazığ Merkez", to: "Elazığ Havalimanı", fromCoord: [38.6748, 39.2225], toCoord: [38.6069, 39.2914] },
         ],
     },
     {
@@ -69,8 +69,8 @@ const sampleAppointments: Appointment[] = [
         from: "Fethi Sekin Şehir Hastanesi",
         to: "Elysium Park AVM",
         time: "Yarın · 19:15",
-        fromLat: 38.6617,
-        fromLng: 39.1567,
+        fromLat: 38.6742,
+        fromLng: 39.2598,
         toLat: 38.6688,
         toLng: 39.1932,
         isShared: true,
@@ -80,7 +80,7 @@ const sampleAppointments: Appointment[] = [
         price: 120,
         createdBy: "Mert Kaya",
         passengers: [
-            { name: "Caner Yıldız", from: "Abdullahpaşa Mahallesi", to: "Park 23 AVM", fromCoord: [38.6645, 39.1742], toCoord: [38.6705, 39.1885] },
+            { name: "Caner Yıldız", from: "Elazığ Merkez (Çarşı)", to: "Elysium Park AVM", fromCoord: [38.6748, 39.2225], toCoord: [38.6688, 39.1932] },
         ],
     },
     {
@@ -88,10 +88,10 @@ const sampleAppointments: Appointment[] = [
         from: "Fırat Üniversitesi",
         to: "Elazığ Otogar",
         time: "Yarın · 08:00",
-        fromLat: 38.6766,
-        fromLng: 39.203,
-        toLat: 38.654,
-        toLng: 39.227,
+        fromLat: 38.679,
+        fromLng: 39.2025,
+        toLat: 38.6615,
+        toLng: 39.2475,
         isShared: true,
         capacity: 3,
         filled: 1,

@@ -977,7 +977,7 @@ export default function StaysiftHero(props: HeroProps) {
         }>
     >(() => {
         try {
-            const raw = localStorage.getItem("pt_scheduled_rides_v2")
+            const raw = localStorage.getItem("pt_scheduled_rides_v3")
             if (raw) {
                 const parsed = JSON.parse(raw)
                 if (Array.isArray(parsed) && parsed.length > 0) return parsed
@@ -996,8 +996,8 @@ export default function StaysiftHero(props: HeroProps) {
                 to: "Elazığ Havalimanı",
                 time: "Yarın · 07:30",
                 ts: at(1, 7, 30),
-                fromLat: 38.6622,
-                fromLng: 39.2508,
+                fromLat: 38.6615,
+                fromLng: 39.166,
                 toLat: 38.6069,
                 toLng: 39.2914,
                 isShared: true,
@@ -1030,8 +1030,8 @@ export default function StaysiftHero(props: HeroProps) {
                 to: "Elysium Park AVM",
                 time: "Yarın · 19:15",
                 ts: at(1, 19, 15),
-                fromLat: 38.6617,
-                fromLng: 39.1567,
+                fromLat: 38.6742,
+                fromLng: 39.2598,
                 toLat: 38.6688,
                 toLng: 39.1932,
                 isShared: true,
@@ -1047,10 +1047,10 @@ export default function StaysiftHero(props: HeroProps) {
                 to: "Elazığ Otogar",
                 time: "Yarın · 08:00",
                 ts: at(1, 8, 0),
-                fromLat: 38.6766,
-                fromLng: 39.203,
-                toLat: 38.654,
-                toLng: 39.227,
+                fromLat: 38.679,
+                fromLng: 39.2025,
+                toLat: 38.6615,
+                toLng: 39.2475,
                 isShared: true,
                 capacity: 3,
                 filled: 1,
@@ -5491,7 +5491,7 @@ export default function StaysiftHero(props: HeroProps) {
                                                 const nextList = [newItem, ...savedAppointments].slice(0, 8)
                                                 setSavedAppointments(nextList)
                                                 try {
-                                                    localStorage.setItem("pt_scheduled_rides_v2", JSON.stringify(nextList))
+                                                    localStorage.setItem("pt_scheduled_rides_v3", JSON.stringify(nextList))
                                                 } catch {}
                                                 if (authUser?.phoneNumber && !cashPhone) {
                                                     setCashPhone(authUser.phoneNumber)
