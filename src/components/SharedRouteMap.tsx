@@ -74,19 +74,11 @@ export default function SharedRouteMap({ stops, height = 240, showList = true, r
                 if (tries++ < 40) setTimeout(init, 250)
                 return
             }
-            ym.ready(() => {
+            ym.ready(async () => {
                 if (cancelled || !ref.current) return
                 try { mapRef.current?.destroy() } catch {}
                 const map = new ym.Map(ref.current, { center: stops[0].coord, zoom: 13, controls: ["zoomControl"] }, { suppressMapOpenBlock: true })
                 mapRef.current = map
-                // Açılış animasyonu bitince haritayı kart boyutuna oturt
-                setTimeout(() => { try { map.container.fitToViewport() } catch {} }, 450)
-                // Gerçek yol rotası (duraklar sırasıyla)
-                const route = new ym.multiRouter.MultiRoute(
-                    { referencePoints: stops.map((s) => s.coord), params: { routingMode: "auto" } },
-                    { wayPointVisible: false, routeActiveStrokeColor: "#3a3af4", routeActiveStrokeWidth: 5, boundsAutoApply: true }
-                )
-                map.geoObjects.add(route)
 
                 // Numaralı, yolcuya göre renkli durak etiketleri
                 stops.forEach((s, i) => {
@@ -98,8 +90,45 @@ export default function SharedRouteMap({ stops, height = 240, showList = true, r
                         )
                     )
                 })
-                const bounds = map.geoObjects.getBounds()
-                if (bounds) map.setBounds(bounds, { checkZoomRange: true, zoomMargin: 40 })
+
+                // Önce anında kesikli çizgi (yedek), ardından OSRM ile gerçek yol rotası
+                let routeLine = new ym.Polyline(
+                    stops.map((s) => s.coord),
+                    {},
+                    { strokeColor: "#3a3af4", strokeWidth: 4, strokeOpacity: 0.55, strokeStyle: "dash" }
+                )
+                map.geoObjects.add(routeLine)
+
+                const fit = () => {
+                    try {
+                        map.container.fitToViewport()
+                        const bounds = map.geoObjects.getBounds()
+                        if (bounds) map.setBounds(bounds, { checkZoomRange: true, zoomMargin: 44 })
+                    } catch {}
+                }
+                fit()
+                setTimeout(fit, 460)
+
+                if (stops.length >= 2) {
+                    try {
+                        const coordStr = stops.map((s) => `${s.coord[1]},${s.coord[0]}`).join(";")
+                        const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`)
+                        if (res.ok && !cancelled) {
+                            const data = await res.json()
+                            const coords: [number, number][] = data?.routes?.[0]?.geometry?.coordinates?.map((c: [number, number]) => [c[1], c[0]])
+                            if (coords && coords.length > 1) {
+                                map.geoObjects.remove(routeLine)
+                                routeLine = new ym.Polyline(
+                                    coords,
+                                    {},
+                                    { strokeColor: "#3a3af4", strokeWidth: 5, strokeOpacity: 0.92 }
+                                )
+                                map.geoObjects.add(routeLine)
+                                fit()
+                            }
+                        }
+                    } catch {}
+                }
             })
         }
         init()
@@ -111,7 +140,7 @@ export default function SharedRouteMap({ stops, height = 240, showList = true, r
     }, [key])
 
     return (
-        <div>
+        <div style={{ width: "100%", height: showList ? undefined : "100%" }}>
             <div ref={ref} style={{ width: "100%", height, borderRadius: radius, overflow: "hidden", background: "#e9e8e3" }} />
             {showList && <ol style={{ listStyle: "none", margin: "10px 0 0", padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
                 {stops.map((s, i) => (
