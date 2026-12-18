@@ -21,8 +21,8 @@ export function haversineKm(a: LatLng, b: LatLng) {
 export function planSharedStops(passengers: Passenger[]): { stops: Stop[]; km: number } {
     const all: Stop[] = []
     passengers.forEach((p, i) => {
-        all.push({ kind: "pickup", passenger: i, label: `${i + 1}. Yolcu Biniş`, address: p.from, coord: p.fromCoord })
-        all.push({ kind: "drop", passenger: i, label: `${i + 1}. Yolcu İniş`, address: p.to, coord: p.toCoord })
+        all.push({ kind: "pickup", passenger: i, label: `Yolcu ${i + 1} Biniş`, address: p.from, coord: p.fromCoord })
+        all.push({ kind: "drop", passenger: i, label: `Yolcu ${i + 1} İniş`, address: p.to, coord: p.toCoord })
     })
     let best: Stop[] = all
     let bestKm = Infinity
@@ -80,18 +80,31 @@ export default function SharedRouteMap({ stops, height = 240, showList = true, r
                 const map = new ym.Map(ref.current, { center: stops[0].coord, zoom: 13, controls: ["zoomControl"] }, { suppressMapOpenBlock: true })
                 mapRef.current = map
 
-                // Numaralı, yolcuya göre renkli durak etiketleri
+                // Ana ekrandaki / şoför ekranındakiyle birebir aynı özel cam pill pin tasarımı
+                const makePin = (label: string, color: string, isDrop: boolean) =>
+                    ym.templateLayoutFactory.createClass(
+                        `<div style="position:relative;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;pointer-events:none;">
+                            <div style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 8px;border-radius:999px;background:${isDrop ? "rgba(16,17,20,0.92)" : "rgba(255,255,255,0.96)"};color:${isDrop ? "#ffffff" : "#101114"};font-family:'Inter Tight',system-ui,sans-serif;font-size:11.5px;font-weight:700;white-space:nowrap;box-shadow:0 8px 20px -6px rgba(16,17,24,0.4);border:1px solid ${isDrop ? "rgba(255,255,255,0.22)" : "rgba(16,17,20,0.08)"};">
+                                <span style="width:7px;height:7px;border-radius:${isDrop ? "2px" : "99px"};background:${color};display:inline-block;"></span>
+                                <span>${label}</span>
+                            </div>
+                            <div style="width:2px;height:7px;background:${color};"></div>
+                            <div style="width:12px;height:12px;border-radius:99px;background:${color};border:2.5px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.35);"></div>
+                        </div>`
+                    )
+
                 stops.forEach((s, i) => {
+                    const color = PASSENGER_COLORS[s.passenger] || "#3a3af4"
                     map.geoObjects.add(
                         new ym.Placemark(
                             s.coord,
-                            { iconContent: `${i + 1} · ${s.label}`, hintContent: s.address, balloonContent: `<b>${s.label}</b><br/>${s.address}` },
-                            { preset: s.kind === "pickup" ? "islands#blueStretchyIcon" : "islands#greenStretchyIcon", iconColor: PASSENGER_COLORS[s.passenger] || "#3a3af4" }
+                            { hintContent: s.address, balloonContent: `<b>${s.label}</b><br/>${s.address}` },
+                            { iconLayout: makePin(s.label, color, s.kind === "drop"), zIndex: 1200 + i }
                         )
                     )
                 })
 
-                // Önce anında kesikli çizgi (yedek), ardından OSRM ile gerçek yol rotası
+                // Önce anında kesikli çizgi (yedek), ardından her ardışık durak çiftini ayrı sorgulayıp birleştir
                 let routeLine = new ym.Polyline(
                     stops.map((s) => s.coord),
                     {},
@@ -103,7 +116,7 @@ export default function SharedRouteMap({ stops, height = 240, showList = true, r
                     try {
                         map.container.fitToViewport()
                         const bounds = map.geoObjects.getBounds()
-                        if (bounds) map.setBounds(bounds, { checkZoomRange: true, zoomMargin: 44 })
+                        if (bounds) map.setBounds(bounds, { checkZoomRange: true, zoomMargin: 52 })
                     } catch {}
                 }
                 fit()
@@ -111,15 +124,31 @@ export default function SharedRouteMap({ stops, height = 240, showList = true, r
 
                 if (stops.length >= 2) {
                     try {
-                        const coordStr = stops.map((s) => `${s.coord[1]},${s.coord[0]}`).join(";")
-                        const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`)
-                        if (res.ok && !cancelled) {
-                            const data = await res.json()
-                            const coords: [number, number][] = data?.routes?.[0]?.geometry?.coordinates?.map((c: [number, number]) => [c[1], c[0]])
-                            if (coords && coords.length > 1) {
+                        // Her ardışık 2 durak arasını ayrı ayrı sorgula (2 veya 3 yolcu = 4–6 durak) ve tek rotada birleştir
+                        const legs = await Promise.all(
+                            stops.slice(0, -1).map(async (fromStop, idx) => {
+                                const toStop = stops[idx + 1]
+                                try {
+                                    const url = `https://router.project-osrm.org/route/v1/driving/${fromStop.coord[1]},${fromStop.coord[0]};${toStop.coord[1]},${toStop.coord[0]}?overview=full&geometries=geojson`
+                                    const res = await fetch(url)
+                                    if (res.ok) {
+                                        const data = await res.json()
+                                        const pts: [number, number][] = data?.routes?.[0]?.geometry?.coordinates?.map((c: [number, number]) => [c[1], c[0]])
+                                        if (pts && pts.length > 1) return pts
+                                    }
+                                } catch {}
+                                return [fromStop.coord, toStop.coord] as [number, number][]
+                            })
+                        )
+                        if (!cancelled) {
+                            const merged: [number, number][] = []
+                            legs.forEach((pts, idx) => {
+                                merged.push(...(idx === 0 ? pts : pts.slice(1)))
+                            })
+                            if (merged.length > 1) {
                                 map.geoObjects.remove(routeLine)
                                 routeLine = new ym.Polyline(
-                                    coords,
+                                    merged,
                                     {},
                                     { strokeColor: "#3a3af4", strokeWidth: 5, strokeOpacity: 0.92 }
                                 )

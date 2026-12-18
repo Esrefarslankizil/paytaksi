@@ -29,21 +29,89 @@ const accent = "#3a3af4"
 const green = "#0e8a5f"
 
 const sampleAppointments: Appointment[] = [
-    { id: "seed-4", from: "Çaydaçıra Mahallesi", to: "Elazığ Havalimanı", time: "Yarın · 07:30", fromLat: 38.6622, fromLng: 39.2508, toLat: 38.6069, toLng: 39.2914, isShared: true, capacity: 3, filled: 1, discount: 60, price: 130, createdBy: "Burak Şahin" },
-    { id: "seed-1", from: "Elazığ Merkez", to: "Elazığ Havalimanı", time: "Yarın · 18:30", fromLat: 38.6748, fromLng: 39.2225, toLat: 38.6069, toLng: 39.2914, isShared: true, capacity: 2, filled: 1, discount: 40, price: 210, createdBy: "Elif Yılmaz" },
-    { id: "seed-2", from: "Fethi Sekin Şehir Hastanesi", to: "Elysium Park AVM", time: "Yarın · 19:15", fromLat: 38.6617, fromLng: 39.1567, toLat: 38.6688, toLng: 39.1932, isShared: true, capacity: 3, filled: 2, discount: 60, price: 120, createdBy: "Mert Kaya" },
-    { id: "seed-3", from: "Fırat Üniversitesi", to: "Elazığ Otogar", time: "Yarın · 08:00", fromLat: 38.6766, fromLng: 39.203, toLat: 38.654, toLng: 39.227, isShared: true, capacity: 3, filled: 1, discount: 60, price: 110, createdBy: "Ayşe Demir" },
+    {
+        id: "seed-4",
+        from: "Çaydaçıra Mahallesi",
+        to: "Elazığ Havalimanı",
+        time: "Yarın · 07:30",
+        fromLat: 38.6622,
+        fromLng: 39.2508,
+        toLat: 38.6069,
+        toLng: 39.2914,
+        isShared: true,
+        capacity: 3,
+        filled: 2,
+        discount: 60,
+        price: 130,
+        createdBy: "Burak Şahin",
+        passengers: [
+            { name: "Zeynep Arslan", from: "Ataşehir Mahallesi", to: "Elazığ Havalimanı", fromCoord: [38.6512, 39.2615], toCoord: [38.6069, 39.2914] },
+        ],
+    },
+    {
+        id: "seed-1",
+        from: "Elazığ Merkez",
+        to: "Elazığ Havalimanı",
+        time: "Yarın · 18:30",
+        fromLat: 38.6748,
+        fromLng: 39.2225,
+        toLat: 38.6069,
+        toLng: 39.2914,
+        isShared: true,
+        capacity: 2,
+        filled: 1,
+        discount: 40,
+        price: 210,
+        createdBy: "Elif Yılmaz",
+    },
+    {
+        id: "seed-2",
+        from: "Fethi Sekin Şehir Hastanesi",
+        to: "Elysium Park AVM",
+        time: "Yarın · 19:15",
+        fromLat: 38.6617,
+        fromLng: 39.1567,
+        toLat: 38.6688,
+        toLng: 39.1932,
+        isShared: true,
+        capacity: 3,
+        filled: 2,
+        discount: 60,
+        price: 120,
+        createdBy: "Mert Kaya",
+        passengers: [
+            { name: "Caner Yıldız", from: "Abdullahpaşa Mahallesi", to: "Park 23 AVM", fromCoord: [38.6645, 39.1742], toCoord: [38.6705, 39.1885] },
+        ],
+    },
+    {
+        id: "seed-3",
+        from: "Fırat Üniversitesi",
+        to: "Elazığ Otogar",
+        time: "Yarın · 08:00",
+        fromLat: 38.6766,
+        fromLng: 39.203,
+        toLat: 38.654,
+        toLng: 39.227,
+        isShared: true,
+        capacity: 3,
+        filled: 1,
+        discount: 60,
+        price: 110,
+        createdBy: "Ayşe Demir",
+    },
 ]
 
 function hasCoords(r: Appointment) {
     return r.fromLat != null && r.fromLng != null && r.toLat != null && r.toLng != null
 }
 
-/** Randevudaki mevcut yolcular (oluşturan + katılanlar) */
+/** Randevudaki mevcut yolcular (oluşturan + katılanlar; 2-3 yolcu) */
 function ridePassengers(r: Appointment): Passenger[] {
     if (!hasCoords(r)) return []
-    const owner: Passenger = { name: r.createdBy || "1. Yolcu", from: r.from, to: r.to, fromCoord: [r.fromLat!, r.fromLng!], toCoord: [r.toLat!, r.toLng!] }
-    return [owner, ...(r.passengers || [])].slice(0, 3)
+    const owner: Passenger = { name: r.createdBy || "Yolcu 1", from: r.from, to: r.to, fromCoord: [r.fromLat!, r.fromLng!], toCoord: [r.toLat!, r.toLng!] }
+    const seed = sampleAppointments.find((s) => s.id === r.id)
+    const extra = r.passengers?.length ? r.passengers : seed?.passengers || []
+    return [owner, ...extra].slice(0, 3)
 }
 
 /** Ana sayfada girilen Nereden → Nereye rotası (katılan yolcunun kendi durakları) */
