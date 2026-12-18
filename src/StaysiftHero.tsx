@@ -5,6 +5,7 @@ import * as React from "react"
 import { useEffect, useRef } from "react"
 import { addPropertyControls, ControlType, useIsStaticRenderer } from "framer"
 import * as THREE from "https://esm.sh/three@0.169.0"
+import { findBestSharedMatches, type EfficientMatch } from "./components/SharedRouteMap"
 
 // ---------- palette ----------
 const C = {
@@ -4955,21 +4956,8 @@ export default function StaysiftHero(props: HeroProps) {
                                 ? sharedUnitPrice
                                 : privateSchedulePrice
                             : basePrice
-                    // Kullanıcının Nereden→Nereye rotasına uygun açık paylaşımlı randevular (rota eşleştirme algoritması)
-                    const routeMatches = savedAppointments
-                        .filter(
-                            (ap) =>
-                                ap.isShared &&
-                                ap.filled < ap.capacity &&
-                                (!ap.ts || ap.ts > Date.now()) &&
-                                ap.fromLat != null && ap.fromLng != null && ap.toLat != null && ap.toLng != null
-                        )
-                        .map((ap) => ({
-                            ap,
-                            m: matchRoute(fromCoord, toCoord, [ap.fromLat!, ap.fromLng!], [ap.toLat!, ap.toLng!]),
-                        }))
-                        .filter((x): x is { ap: (typeof savedAppointments)[number]; m: RouteMatch } => !!x.m)
-                        .sort((a, b) => b.m.score - a.m.score)
+                    // Yol Üstü (Marjinal Sapma) + Fiyat/Süre Verimlilik Motoru
+                    const routeMatches = findBestSharedMatches(fromCoord, toCoord, savedAppointments, fromName, toName)
                     const joinAppointment = (ap: (typeof savedAppointments)[number]) => {
                         setRideWhen("schedule")
                         setIsSharedRide(ap.isShared)
@@ -4983,14 +4971,16 @@ export default function StaysiftHero(props: HeroProps) {
                         setCallStep("cash-phone")
                         setPhoneErr(null)
                     }
-                    const renderMatchCard = (ap: (typeof savedAppointments)[number], m: RouteMatch) => (
+                    const renderMatchCard = (m: EfficientMatch<(typeof savedAppointments)[number]>) => {
+                        const ap = m.ride
+                        return (
                         <div
                             key={`match-${ap.id}`}
                             style={{
-                                padding: "10px 12px",
-                                borderRadius: 14,
-                                border: "1.5px solid rgba(14,138,95,0.35)",
-                                background: "linear-gradient(145deg, rgba(14,138,95,0.10), rgba(14,138,95,0.03))",
+                                padding: "11px 12px",
+                                borderRadius: 15,
+                                border: "1.5px solid rgba(14,138,95,0.38)",
+                                background: "linear-gradient(145deg, rgba(14,138,95,0.11), rgba(14,138,95,0.03))",
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "space-between",
@@ -4998,17 +4988,22 @@ export default function StaysiftHero(props: HeroProps) {
                             }}
                         >
                             <div style={{ minWidth: 0, flex: 1 }}>
-                                <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 700, color: "#0E8A5F" }}>
-                                    <span style={{ padding: "2px 7px", borderRadius: 999, background: "#0E8A5F", color: "#fff" }}>
-                                        {m.label} · %{m.score}
+                                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11, fontWeight: 700, color: "#0E8A5F" }}>
+                                    <span style={{ padding: "2px 8px", borderRadius: 999, background: "#0E8A5F", color: "#fff" }}>
+                                        {m.tag} · -%{m.savingsPct}
                                     </span>
-                                    <span>Rotanıza uygun randevu</span>
+                                    <span>+{m.extraMin} dk ek süre</span>
                                 </div>
                                 <div style={{ fontSize: 13, fontWeight: 700, color: C.ink, marginTop: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                                     {ap.from} → {ap.to}
                                 </div>
-                                <div style={{ fontSize: 11, color: C.ink2, marginTop: 2 }}>
-                                    <span style={{ fontFamily: MONO }}>{ap.time}</span> · Alış {m.pickKm} km · Varış {m.dropKm} km yakın · {ap.filled}/{ap.capacity} kişi
+                                <div style={{ fontSize: 11, color: C.ink2, marginTop: 2, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                    <span style={{ fontFamily: MONO }}>{ap.time}</span>
+                                    <span>·</span>
+                                    <span>{ap.filled}/{ap.capacity} kişi</span>
+                                    <span>·</span>
+                                    <span style={{ fontFamily: MONO, fontWeight: 700, color: "#0E8A5F" }}>{m.sharedFare} TL</span>
+                                    <span style={{ fontFamily: MONO, textDecoration: "line-through", opacity: 0.65 }}>{m.soloFare} TL</span>
                                 </div>
                             </div>
                             <button
@@ -5016,7 +5011,7 @@ export default function StaysiftHero(props: HeroProps) {
                                 onClick={() => joinAppointment(ap)}
                                 style={{
                                     flex: "none",
-                                    padding: "8px 12px",
+                                    padding: "8px 13px",
                                     borderRadius: 999,
                                     border: 0,
                                     background: "#0E8A5F",
@@ -5027,10 +5022,11 @@ export default function StaysiftHero(props: HeroProps) {
                                     whiteSpace: "nowrap",
                                 }}
                             >
-                                -%{ap.discount} · Katıl
+                                {m.sharedFare} TL · Katıl
                             </button>
                         </div>
-                    )
+                        )
+                    }
                     const rawMemberPrice = Math.round(basePrice * 0.85)
                     // 10 TL yukarı yuvarlama (ör. 211 -> 220, 213 -> 220, 250 -> 250)
                     const memberPrice = Math.max(210, Math.ceil(rawMemberPrice / 10) * 10)
@@ -5525,7 +5521,7 @@ export default function StaysiftHero(props: HeroProps) {
                                         {/* Rotanıza uygun randevular (algoritma önerisi) */}
                                         {routeMatches.length > 0 && (
                                             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                                {routeMatches.slice(0, 3).map(({ ap, m }) => renderMatchCard(ap, m))}
+                                                {routeMatches.slice(0, 3).map((m) => renderMatchCard(m))}
                                             </div>
                                         )}
 
@@ -5780,7 +5776,7 @@ export default function StaysiftHero(props: HeroProps) {
 
                                         {/* Rotaya uygun paylaşımlı randevu önerisi */}
                                         {routeMatches.length > 0 && (
-                                            <div style={{ marginTop: 10 }}>{renderMatchCard(routeMatches[0].ap, routeMatches[0].m)}</div>
+                                            <div style={{ marginTop: 10 }}>{renderMatchCard(routeMatches[0])}</div>
                                         )}
 
                                         {/* Ücret */}

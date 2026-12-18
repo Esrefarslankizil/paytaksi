@@ -1,5 +1,5 @@
 import * as React from "react"
-import SharedRouteMap, { RouteMapModal, calculateSharedFares, googleMapsRouteUrl, planSharedStops, type Passenger } from "./SharedRouteMap"
+import SharedRouteMap, { RouteMapModal, calculateSharedFares, findBestSharedMatches, googleMapsRouteUrl, planSharedStops, type Passenger } from "./SharedRouteMap"
 
 type Appointment = {
     id: string
@@ -206,12 +206,24 @@ export default function AppointmentsPage() {
         } catch { return [] }
     })
 
-    const filtered = appointments.filter((ride) => {
+    const filteredRaw = appointments.filter((ride) => {
         const text = `${ride.from} ${ride.to}`.toLocaleLowerCase("tr-TR")
         const matchesQuery = text.includes(query.trim().toLocaleLowerCase("tr-TR"))
         const matchesDay = day === "Tümü" || dayLabel(ride.time) === day
         return matchesQuery && matchesDay && ride.isShared && ride.filled < ride.capacity
     })
+
+    // Kullanıcının girdiği rotaya göre en verimli + en ucuz yol üstü eşleşmeleri bul ve üste sırala
+    const matchList = React.useMemo(
+        () => (myRoute ? findBestSharedMatches(myRoute.fromCoord, myRoute.toCoord, filteredRaw, myRoute.from, myRoute.to) : []),
+        [myRoute, filteredRaw]
+    )
+    const matchMap = React.useMemo(() => new Map(matchList.map((m) => [m.ride.id, m])), [matchList])
+    const filtered = React.useMemo(
+        () => [...filteredRaw].sort((a, b) => (matchMap.get(b.id)?.score ?? -1) - (matchMap.get(a.id)?.score ?? -1)),
+        [filteredRaw, matchMap]
+    )
+    const bestMatch = matchList[0] || null
 
     const confirmJoin = () => {
         if (!selected) return
@@ -322,20 +334,73 @@ export default function AppointmentsPage() {
                     <label className="ap-search"><Icon name="search" size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Güzergâhta ara" aria-label="Güzergâhta ara" /></label>
                 </div>
 
+                {bestMatch && (
+                    <div
+                        style={{
+                            marginBottom: 16,
+                            padding: "16px 18px",
+                            borderRadius: 20,
+                            border: "1.5px solid rgba(14,138,95,0.38)",
+                            background: "linear-gradient(135deg, rgba(14,138,95,0.11), rgba(255,255,255,0.92))",
+                            display: "flex",
+                            flexWrap: "wrap",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 12,
+                            boxShadow: "0 10px 26px rgba(14,138,95,0.10)",
+                        }}
+                    >
+                        <div style={{ minWidth: 220, flex: 1 }}>
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 800, color: green, letterSpacing: ".03em", textTransform: "uppercase" }}>
+                                <span style={{ padding: "3px 9px", borderRadius: 999, background: green, color: "#fff" }}>
+                                    {bestMatch.tag} · -%{bestMatch.savingsPct}
+                                </span>
+                                <span>Sizin rotanız için en verimli öneri · +{bestMatch.extraMin} dk</span>
+                            </div>
+                            <div style={{ fontSize: 16, fontWeight: 800, color: ink, marginTop: 6, letterSpacing: "-.02em" }}>
+                                {bestMatch.ride.from} → {bestMatch.ride.to}
+                            </div>
+                            <div style={{ fontSize: 12.5, color: muted, marginTop: 3 }}>
+                                {displayTime(bestMatch.ride.time)} · {bestMatch.ride.filled}/{bestMatch.ride.capacity} kişi · Sizin ücretiniz:{" "}
+                                <strong style={{ color: green }}>{bestMatch.sharedFare} TL</strong>{" "}
+                                <span style={{ textDecoration: "line-through", opacity: 0.7 }}>{bestMatch.soloFare} TL</span>
+                            </div>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            <button
+                                type="button"
+                                onClick={() => setOpenMapId(bestMatch.ride.id)}
+                                style={{ padding: "10px 14px", borderRadius: 12, border: "1px solid #17191f18", background: "#fff", color: ink, fontSize: 12, fontWeight: 700, cursor: "pointer" }}
+                            >
+                                Rotayı gör
+                            </button>
+                            <button
+                                type="button"
+                                className="ap-join"
+                                disabled={joinedIds.includes(bestMatch.ride.id)}
+                                onClick={() => { setSelected(bestMatch.ride); setPartySize(1) }}
+                            >
+                                {joinedIds.includes(bestMatch.ride.id) ? <><Icon name="check" size={16} /> Katıldınız</> : <>{bestMatch.sharedFare} TL · Katıl <Icon name="arrow" size={15} /></>}
+                            </button>
+                        </div>
+                    </div>
+                )}
+
                 <p className="ap-count">{filtered.length} katılmaya açık randevu</p>
                 <div className="ap-grid">
                     {filtered.length ? filtered.map((ride) => {
                         const available = ride.capacity - ride.filled
                         const joined = joinedIds.includes(ride.id)
+                        const matched = matchMap.get(ride.id)
                         const pax = ridePassengers(ride)
                         const planned = pax.length ? planSharedStops(pax) : null
                         const calc = planned ? calculateSharedFares(pax, planned.km, ride.capacity) : null
-                        const displayPrice = calc?.fares[0]?.sharedFare ?? ride.price
-                        const displaySolo = calc?.fares[0]?.soloFare
-                        const displayDiscount = calc?.fares[0]?.savingsPct ?? ride.discount
-                        return <article className="ap-card" key={ride.id}>
+                        const displayPrice = matched?.sharedFare ?? calc?.fares[0]?.sharedFare ?? ride.price
+                        const displaySolo = matched?.soloFare ?? calc?.fares[0]?.soloFare
+                        const displayDiscount = matched?.savingsPct ?? calc?.fares[0]?.savingsPct ?? ride.discount
+                        return <article className="ap-card" key={ride.id} style={matched ? { borderColor: "rgba(14,138,95,0.35)" } : undefined}>
                             <div className="ap-card-top">
-                                <span className="ap-badge"><i className="ap-badge-dot" /> PAYLAŞIMLI · %{displayDiscount} İNDİRİM</span>
+                                <span className="ap-badge"><i className="ap-badge-dot" /> {matched ? `${matched.tag.toUpperCase()} · %${displayDiscount} İNDİRİM` : `PAYLAŞIMLI · %${displayDiscount} İNDİRİM`}</span>
                                 <span className="ap-time"><Icon name="clock" size={15} /> {displayTime(ride.time)}</span>
                             </div>
                             <div className="ap-route">

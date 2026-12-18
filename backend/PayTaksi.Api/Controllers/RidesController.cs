@@ -27,6 +27,7 @@ public record CreateRideDto(
 
 public record DriverLocationDto(double Lat, double Lng);
 public record CancelRideDto(string? Reason);
+public record RecommendRideDto(double PickupLat, double PickupLng, double DestinationLat, double DestinationLng, DateTime? DesiredAt = null);
 
 [ApiController]
 [Route("api/[controller]")]
@@ -401,5 +402,105 @@ public class RidesController : ControllerBase
             // Durum bildirimleri (delivered/read) sessizce geçilir
         }
         return Ok();
+    }
+
+    /// <summary>Kullanıcının Nereden→Nereye rotasına göre en ucuz ve en verimli (yol üstü / marjinal sapma) paylaşımlı randevuları önerir.</summary>
+    [HttpPost("recommend")]
+    public async Task<IActionResult> Recommend(RecommendRideDto dto)
+    {
+        static double ToRad(double d) => d * Math.PI / 180.0;
+        static double HavKm(double lat1, double lng1, double lat2, double lng2)
+        {
+            var dLat = ToRad(lat2 - lat1);
+            var dLng = ToRad(lng2 - lng1);
+            var h = Math.Pow(Math.Sin(dLat / 2), 2) +
+                    Math.Cos(ToRad(lat1)) * Math.Cos(ToRad(lat2)) * Math.Pow(Math.Sin(dLng / 2), 2);
+            return 2 * 6371.0 * Math.Asin(Math.Sqrt(h));
+        }
+        static double Bearing(double lat1, double lng1, double lat2, double lng2)
+        {
+            var y = Math.Sin(ToRad(lng2 - lng1)) * Math.Cos(ToRad(lat2));
+            var x = Math.Cos(ToRad(lat1)) * Math.Sin(ToRad(lat2)) -
+                    Math.Sin(ToRad(lat1)) * Math.Cos(ToRad(lat2)) * Math.Cos(ToRad(lng2 - lng1));
+            return (Math.Atan2(y, x) * 180.0 / Math.PI + 360.0) % 360.0;
+        }
+        static int NormalFare(double km) => Math.Max(250, (int)(Math.Round((50.0 + km * 45.0) / 5.0) * 5));
+
+        var userDirectAir = HavKm(dto.PickupLat, dto.PickupLng, dto.DestinationLat, dto.DestinationLng);
+        if (userDirectAir < 0.3) return Ok(Array.Empty<object>());
+        var userDirectKm = Math.Max(1.0, Math.Round(userDirectAir * 1.3, 1));
+        var userSoloFare = NormalFare(userDirectKm);
+        var userBearing = Bearing(dto.PickupLat, dto.PickupLng, dto.DestinationLat, dto.DestinationLng);
+
+        var open = await _db.RideRequests
+            .Where(r => r.IsShared &&
+                        (r.Status == RideStatus.Scheduled || r.Status == RideStatus.Pending) &&
+                        r.PassengerCount < 3 &&
+                        r.PickupLat.HasValue && r.PickupLng.HasValue &&
+                        r.DestinationLat.HasValue && r.DestinationLng.HasValue &&
+                        (!r.ScheduledAt.HasValue || r.ScheduledAt.Value > DateTime.Now))
+            .OrderBy(r => r.ScheduledAt ?? r.CreatedAt)
+            .Take(80)
+            .ToListAsync();
+
+        var matches = new List<object>();
+        foreach (var r in open)
+        {
+            var apFromLat = r.PickupLat!.Value; var apFromLng = r.PickupLng!.Value;
+            var apToLat = r.DestinationLat!.Value; var apToLng = r.DestinationLng!.Value;
+            var apAir = HavKm(apFromLat, apFromLng, apToLat, apToLng);
+            if (apAir < 0.3) continue;
+
+            var rawDiff = Math.Abs(userBearing - Bearing(apFromLat, apFromLng, apToLat, apToLng));
+            var angle = Math.Min(rawDiff, 360.0 - rawDiff);
+            if (angle > 50.0) continue;
+
+            var baseKm = Math.Max(1.0, Math.Round(apAir * 1.3, 1));
+            // 4 olası alma/bırakma sırası içinden en kısa ortak rota
+            var orders = new[]
+            {
+                HavKm(apFromLat, apFromLng, dto.PickupLat, dto.PickupLng) + HavKm(dto.PickupLat, dto.PickupLng, apToLat, apToLng) + HavKm(apToLat, apToLng, dto.DestinationLat, dto.DestinationLng),
+                HavKm(apFromLat, apFromLng, dto.PickupLat, dto.PickupLng) + HavKm(dto.PickupLat, dto.PickupLng, dto.DestinationLat, dto.DestinationLng) + HavKm(dto.DestinationLat, dto.DestinationLng, apToLat, apToLng),
+                HavKm(dto.PickupLat, dto.PickupLng, apFromLat, apFromLng) + HavKm(apFromLat, apFromLng, apToLat, apToLng) + HavKm(apToLat, apToLng, dto.DestinationLat, dto.DestinationLng),
+                HavKm(dto.PickupLat, dto.PickupLng, apFromLat, apFromLng) + HavKm(apFromLat, apFromLng, dto.DestinationLat, dto.DestinationLng) + HavKm(dto.DestinationLat, dto.DestinationLng, apToLat, apToLng),
+            };
+            var pooledKm = Math.Round(orders.Min() * 1.3, 1);
+            var extraKm = Math.Max(0.0, Math.Round(pooledKm - baseKm, 1));
+            if (extraKm > 3.2 && extraKm / Math.Max(2.0, baseKm) > 0.32) continue;
+
+            // Seçenek B: Oransal bölüşüm + asla normal ücreti geçmeme garantisi
+            var poolTotal = Math.Round(((50.0 + pooledKm * 45.0) * 1.15) / 5.0) * 5.0;
+            var rawShare = (int)(Math.Round((poolTotal * (userDirectKm / (baseKm + userDirectKm))) / 5.0) * 5);
+            var maxAllowed = Math.Max(100, Math.Min(userSoloFare - 10, (int)(Math.Round((userSoloFare * 0.85) / 5.0) * 5)));
+            var sharedFare = Math.Min(maxAllowed, Math.Max(100, rawShare));
+            var savingsPct = Math.Max(1, (int)Math.Round((double)(userSoloFare - sharedFare) / userSoloFare * 100.0));
+
+            var extraMin = Math.Max(1, (int)Math.Round(extraKm * 2.2));
+            var score = (int)Math.Round(
+                Math.Min(100.0, savingsPct / 60.0 * 100.0) * 0.45 +
+                Math.Max(0.0, 100.0 - extraKm * 24.0) * 0.30 +
+                (r.PassengerCount / 3.0 * 100.0) * 0.15 +
+                Math.Max(0.0, 100.0 - angle * 2.0) * 0.10);
+
+            if (score < 48) continue;
+            var tag = extraKm <= 1.2 ? "Yol üstü eşleşme" : score >= 78 ? "Çok verimli" : "Uygun rota";
+            matches.Add(new
+            {
+                r.Id,
+                r.PickupAddress,
+                r.DestinationAddress,
+                r.ScheduledAt,
+                r.PassengerCount,
+                sharedFare,
+                soloFare = userSoloFare,
+                savingsPct,
+                extraKm,
+                extraMin,
+                score,
+                tag
+            });
+        }
+
+        return Ok(matches.OrderByDescending(m => ((dynamic)m).score).Take(5));
     }
 }

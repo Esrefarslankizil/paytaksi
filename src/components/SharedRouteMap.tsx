@@ -95,6 +95,123 @@ export function calculateSharedFares(
     return { fares, poolTotal }
 }
 
+export type SharedCandidate = {
+    id: string
+    from: string
+    to: string
+    time: string
+    isShared: boolean
+    capacity: number
+    filled: number
+    fromLat?: number
+    fromLng?: number
+    toLat?: number
+    toLng?: number
+    ts?: number
+    passengers?: Passenger[]
+}
+
+export type EfficientMatch<T extends SharedCandidate = SharedCandidate> = {
+    ride: T
+    score: number
+    sharedFare: number
+    soloFare: number
+    savingsPct: number
+    extraKm: number
+    extraMin: number
+    tag: string
+    onTheWay: boolean
+}
+
+function bearingDeg(a: LatLng, b: LatLng) {
+    const y = Math.sin(toRad(b[1] - a[1])) * Math.cos(toRad(b[0]))
+    const x =
+        Math.cos(toRad(a[0])) * Math.sin(toRad(b[0])) -
+        Math.sin(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.cos(toRad(b[1] - a[1]))
+    return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360
+}
+
+/**
+ * Yol Üstü (Marjinal Sapma / Koridor) + Fiyat/Süre Verimlilik Motoru.
+ * Başlangıçlar uzak olsa bile (ör. Çaydaçıra→Havalimanı aracına Çarşı→Havalimanı katılması)
+ * aracı çok az saptırıyorsa (≤3 km veya ≤%30) ve yön aynıysa (≤50°) yakalar;
+ * Seçenek B ile kullanıcının kendi ücretini hesaplayıp en verimli + en ucuz sırayla döner.
+ */
+export function findBestSharedMatches<T extends SharedCandidate>(
+    userFrom: LatLng,
+    userTo: LatLng,
+    candidates: T[],
+    userFromLabel = "Alış noktanız",
+    userToLabel = "Varış noktanız"
+): EfficientMatch<T>[] {
+    const userDirectAir = haversineKm(userFrom, userTo)
+    if (userDirectAir < 0.3) return []
+    const userBearing = bearingDeg(userFrom, userTo)
+    const me: Passenger = { name: "Siz", from: userFromLabel, to: userToLabel, fromCoord: userFrom, toCoord: userTo }
+    const results: EfficientMatch<T>[] = []
+
+    for (const ride of candidates) {
+        if (!ride.isShared || ride.filled >= ride.capacity) continue
+        if (ride.ts && ride.ts <= Date.now()) continue
+        if (ride.fromLat == null || ride.fromLng == null || ride.toLat == null || ride.toLng == null) continue
+
+        const apFrom: LatLng = [ride.fromLat, ride.fromLng]
+        const apTo: LatLng = [ride.toLat, ride.toLng]
+        const apAir = haversineKm(apFrom, apTo)
+        if (apAir < 0.3) continue
+
+        // 1) Yön uyumu kontrolü (aynı koridor yönü ≤ 50°)
+        const rawDiff = Math.abs(userBearing - bearingDeg(apFrom, apTo))
+        const angle = Math.min(rawDiff, 360 - rawDiff)
+        if (angle > 50) continue
+
+        // 2) Mevcut yolcular + yeni yolcu için en kısa ortak rota ve marjinal sapma (detour)
+        const existing: Passenger[] = [
+            { name: "Yolcu 1", from: ride.from, to: ride.to, fromCoord: apFrom, toCoord: apTo },
+            ...(ride.passengers || []),
+        ].slice(0, 2)
+        const before = planSharedStops(existing)
+        const withUser = [...existing, me]
+        const after = planSharedStops(withUser)
+
+        const extraKm = Math.max(0, Math.round((after.km - before.km) * 10) / 10)
+        const detourRatio = extraKm / Math.max(2, before.km)
+        // Yeni yolcuyu almak mevcut rotayı en fazla 3.2 km veya %32 uzatabilir (yol üstüyse ~0 km!)
+        if (extraKm > 3.2 && detourRatio > 0.32) continue
+
+        // 3) Seçenek B ile kullanıcının kendi ödeyeceği net ücret (asla normal ücreti geçmez)
+        const { fares } = calculateSharedFares(withUser, after.km, ride.capacity)
+        const myFare = fares[fares.length - 1]
+        if (!myFare) continue
+
+        // 4) Çok kriterli verimlilik skoru: %45 tasarruf + %30 düşük sapma + %15 doluluk + %10 yön uyumu
+        const extraMin = Math.max(1, Math.round(extraKm * 2.2))
+        const savingsScore = Math.min(100, (myFare.savingsPct / 60) * 100)
+        const detourScore = Math.max(0, 100 - extraKm * 24)
+        const occupancyScore = (ride.filled / Math.max(2, ride.capacity)) * 100
+        const angleScore = Math.max(0, 100 - angle * 2)
+        const score = Math.round(savingsScore * 0.45 + detourScore * 0.3 + occupancyScore * 0.15 + angleScore * 0.1)
+
+        if (score < 48) continue
+        const onTheWay = extraKm <= 1.2
+        const tag = onTheWay ? "Yol üstü eşleşme" : score >= 78 ? "Çok verimli" : "Uygun rota"
+
+        results.push({
+            ride,
+            score,
+            sharedFare: myFare.sharedFare,
+            soloFare: myFare.soloFare,
+            savingsPct: myFare.savingsPct,
+            extraKm,
+            extraMin,
+            tag,
+            onTheWay,
+        })
+    }
+
+    return results.sort((a, b) => b.score - a.score || a.sharedFare - b.sharedFare)
+}
+
 /** Şoför için tüm durakları sırasıyla açan Google Haritalar yol tarifi linki */
 export function googleMapsRouteUrl(stops: Stop[]) {
     const f = (c: LatLng) => `${c[0]},${c[1]}`
