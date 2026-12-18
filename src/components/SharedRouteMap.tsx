@@ -369,12 +369,6 @@ export function RouteMapModal({
                                 <div className="pt-label" style={{ color: PASSENGER_COLORS[s.passenger] }}>{s.label}</div>
                                 <div style={{ fontSize: 14, fontWeight: 600, letterSpacing: "-0.015em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.address}</div>
                             </div>
-                            {s.kind === "pickup" && fares?.[s.passenger] && (
-                                <div style={{ textAlign: "right", flex: "none" }}>
-                                    <div style={{ fontFamily: MONO, fontSize: 13.5, fontWeight: 700, color: "#0E8A5F" }}>{fares[s.passenger].sharedFare} TL</div>
-                                    <div style={{ fontSize: 10.5, color: "#888b95", textDecoration: "line-through", fontFamily: MONO }}>{fares[s.passenger].soloFare} TL</div>
-                                </div>
-                            )}
                         </div>
                     ))}
                 </div>

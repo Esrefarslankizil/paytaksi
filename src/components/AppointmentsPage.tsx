@@ -396,7 +396,7 @@ export default function AppointmentsPage() {
                     <div className="ap-stepper"><span>Katılacak kişi sayısı</span><div className="ap-stepper-controls"><button aria-label="Kişi sayısını azalt" onClick={() => setPartySize(Math.max(1, partySize - 1))}>−</button><strong>{partySize}</strong><button aria-label="Kişi sayısını artır" onClick={() => setPartySize(Math.min(selected.capacity - selected.filled, partySize + 1))}>+</button></div></div>
                     <div className="ap-dialog-price">
                         <span>
-                            Toplam yolculuk ücreti
+                            Sizin ücretiniz
                             {myFareObj && <small style={{ display: "block", color: green, fontWeight: 700 }}>Normal {myFareObj.soloFare * partySize} TL yerine %{myFareObj.savingsPct} indirimli</small>}
                         </span>
                         <strong>{unitPrice * partySize} TL</strong>
