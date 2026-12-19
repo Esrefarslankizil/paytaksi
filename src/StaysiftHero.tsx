@@ -1131,22 +1131,40 @@ export default function StaysiftHero(props: HeroProps) {
     }, [callModalOpen])
     const [fromCoord, setFromCoord] = React.useState<[number, number]>([38.6748, 39.2225])
     const [toCoord, setToCoord] = React.useState<[number, number]>([38.6748, 39.2225])
-    // Randevular sayfasında "katılırsanız ortak rota" haritası için kullanıcının güncel rotasını sakla
-    React.useEffect(() => {
-        try {
-            localStorage.setItem(
-                "pt_my_route_v1",
-                JSON.stringify({
-                    from: uiRef.current.fromInput?.value || "Alış noktanız",
-                    to: uiRef.current.whereInput?.value || "Varış noktanız",
-                    fromCoord,
-                    toCoord,
-                })
-            )
-        } catch {}
-    }, [fromCoord[0], fromCoord[1], toCoord[0], toCoord[1]])
     const [hasFromPicked, setHasFromPicked] = React.useState(false)
     const [hasToPicked, setHasToPicked] = React.useState(false)
+    // /randevular'dan rota eksikliği nedeniyle geri yönlendirildiyse uyarı göster
+    React.useEffect(() => {
+        try {
+            const sp = new URLSearchParams(window.location.search)
+            if (sp.get("needRoute") === "1") {
+                setSearchWarn("Randevular sayfasına girebilmek için önce Nereden ve Nereye bilgilerini girin.")
+                window.history.replaceState({}, "", window.location.pathname)
+            }
+        } catch {}
+    }, [])
+    // Randevular sayfası için sadece hem Nereden hem Nereye seçildiyse geçerli rotayı sakla
+    React.useEffect(() => {
+        try {
+            const fromVal = (uiRef.current.fromInput?.value || "").trim()
+            const toVal = (uiRef.current.whereInput?.value || "").trim()
+            if (hasFromPicked && hasToPicked && fromVal && toVal) {
+                localStorage.setItem(
+                    "pt_my_route_v1",
+                    JSON.stringify({
+                        valid: true,
+                        from: fromVal,
+                        to: toVal,
+                        fromCoord,
+                        toCoord,
+                        at: Date.now(),
+                    })
+                )
+            } else {
+                localStorage.removeItem("pt_my_route_v1")
+            }
+        } catch {}
+    }, [hasFromPicked, hasToPicked, fromCoord[0], fromCoord[1], toCoord[0], toCoord[1]])
     // Giriş yapmadan önce doldurulan Nereden/Nereye bilgisi (giriş sonrası otomatik dolu gelsin)
     const tripDraftRef = React.useRef<any>(
         (() => {
@@ -6126,6 +6144,19 @@ export default function StaysiftHero(props: HeroProps) {
                                                 type="button"
                                                 className="pt-tile pt-ghost"
                                                 onClick={() => {
+                                                    const fVal = (uiRef.current.fromInput?.value || fromName || "").trim()
+                                                    const tVal = (uiRef.current.whereInput?.value || toName || "").trim()
+                                                    if (!fVal || !tVal) {
+                                                        setCallModalOpen(false)
+                                                        setSearchWarn("Randevular sayfasına girebilmek için önce Nereden ve Nereye bilgilerini girin.")
+                                                        return
+                                                    }
+                                                    try {
+                                                        localStorage.setItem(
+                                                            "pt_my_route_v1",
+                                                            JSON.stringify({ valid: true, from: fVal, to: tVal, fromCoord, toCoord, at: Date.now() })
+                                                        )
+                                                    } catch {}
                                                     window.location.href = "/randevular"
                                                 }}
                                                     style={{

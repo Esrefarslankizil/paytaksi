@@ -140,7 +140,20 @@ function ridePassengers(r: Appointment): Passenger[] {
 function readMyRoute(): Passenger | null {
     try {
         const r = JSON.parse(localStorage.getItem(MY_ROUTE_KEY) || "null")
-        if (r && Array.isArray(r.fromCoord) && Array.isArray(r.toCoord)) return { name: "Siz", isMe: true, from: r.from || "Alış noktanız", to: r.to || "Varış noktanız", fromCoord: r.fromCoord, toCoord: r.toCoord }
+        if (
+            r &&
+            r.valid === true &&
+            typeof r.from === "string" &&
+            r.from.trim().length > 0 &&
+            typeof r.to === "string" &&
+            r.to.trim().length > 0 &&
+            Array.isArray(r.fromCoord) &&
+            r.fromCoord.length === 2 &&
+            Array.isArray(r.toCoord) &&
+            r.toCoord.length === 2
+        ) {
+            return { name: "Siz", isMe: true, from: r.from.trim(), to: r.to.trim(), fromCoord: r.fromCoord, toCoord: r.toCoord }
+        }
     } catch {}
     return null
 }
@@ -220,6 +233,11 @@ export default function AppointmentsPage() {
     const [selected, setSelected] = React.useState<Appointment | null>(null)
     const [openMapId, setOpenMapId] = React.useState<string | null>(null)
     const myRoute = React.useMemo(readMyRoute, [])
+    React.useEffect(() => {
+        if (!myRoute) {
+            window.location.replace("/?needRoute=1")
+        }
+    }, [myRoute])
     const [createOpen, setCreateOpen] = React.useState(false)
     const [createFrom, setCreateFrom] = React.useState(() => myRoute?.from || "Elazığ Merkez (Çarşı)")
     const [createTo, setCreateTo] = React.useState(() => myRoute?.to || "Elazığ Havalimanı")
@@ -322,6 +340,8 @@ export default function AppointmentsPage() {
         setSelected(null)
         setPartySize(1)
     }
+
+    if (!myRoute) return null
 
     return (
         <main className="appointments-page">
