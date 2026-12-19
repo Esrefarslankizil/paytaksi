@@ -978,88 +978,13 @@ export default function StaysiftHero(props: HeroProps) {
         }>
     >(() => {
         try {
-            const raw = localStorage.getItem("pt_scheduled_rides_v3")
+            const raw = localStorage.getItem("pt_scheduled_rides_v4")
             if (raw) {
                 const parsed = JSON.parse(raw)
-                if (Array.isArray(parsed) && parsed.length > 0) return parsed
+                if (Array.isArray(parsed)) return parsed
             }
         } catch {}
-        const at = (dayOffset: number, h: number, m: number) => {
-            const d = new Date()
-            d.setDate(d.getDate() + dayOffset)
-            d.setHours(h, m, 0, 0)
-            return d.getTime()
-        }
-        return [
-            {
-                id: "seed-4",
-                from: "Çaydaçıra Mahallesi",
-                to: "Elazığ Havalimanı",
-                time: "Yarın · 07:30",
-                ts: at(1, 7, 30),
-                fromLat: 38.6615,
-                fromLng: 39.166,
-                toLat: 38.6069,
-                toLng: 39.2914,
-                isShared: true,
-                capacity: 3,
-                filled: 1,
-                discount: 60,
-                price: 130,
-                createdBy: "Burak Şahin",
-            },
-            {
-                id: "seed-1",
-                from: "Elazığ Merkez",
-                to: "Elazığ Havalimanı",
-                time: "Yarın · 18:30",
-                ts: at(1, 18, 30),
-                fromLat: 38.6748,
-                fromLng: 39.2225,
-                toLat: 38.6069,
-                toLng: 39.2914,
-                isShared: true,
-                capacity: 2,
-                filled: 1,
-                discount: 40,
-                price: 210,
-                createdBy: "Elif Yılmaz",
-            },
-            {
-                id: "seed-2",
-                from: "Fethi Sekin Şehir Hastanesi",
-                to: "Elysium Park AVM",
-                time: "Yarın · 19:15",
-                ts: at(1, 19, 15),
-                fromLat: 38.6742,
-                fromLng: 39.2598,
-                toLat: 38.6688,
-                toLng: 39.1932,
-                isShared: true,
-                capacity: 3,
-                filled: 2,
-                discount: 60,
-                price: 120,
-                createdBy: "Mert Kaya",
-            },
-            {
-                id: "seed-3",
-                from: "Fırat Üniversitesi",
-                to: "Elazığ Otogar",
-                time: "Yarın · 08:00",
-                ts: at(1, 8, 0),
-                fromLat: 38.679,
-                fromLng: 39.2025,
-                toLat: 38.6615,
-                toLng: 39.2475,
-                isShared: true,
-                capacity: 3,
-                filled: 1,
-                discount: 60,
-                price: 110,
-                createdBy: "Ayşe Demir",
-            },
-        ]
+        return []
     })
     const [cashPhone, setCashPhone] = React.useState("")
     const [phoneErr, setPhoneErr] = React.useState<string | null>(null)
@@ -1076,48 +1001,7 @@ export default function StaysiftHero(props: HeroProps) {
         ratingCount: number
         reviews: Array<{ rating: number; comment: string; route?: string }>
     }
-    const FALLBACK_DRIVERS: PublicDriver[] = [
-        {
-            id: 1,
-            fullName: "Ahmet Yılmaz",
-            plate: "23 T 0421",
-            station: "Merkez · Elysium",
-            isActiveNow: true,
-            rating: 4.97,
-            ratingCount: 64,
-            reviews: [
-                { rating: 5, comment: "Çok temiz araç, tam saatinde geldi.", route: "Merkez → Havalimanı" },
-                { rating: 5, comment: "Güler yüzlü ve güvenli sürüş.", route: "Elysium Park → Çaydaçıra" },
-            ],
-        },
-        {
-            id: 2,
-            fullName: "Murat Kaya",
-            plate: "23 T 0188",
-            station: "Havalimanı Durağı",
-            isActiveNow: true,
-            rating: 4.95,
-            ratingCount: 51,
-            reviews: [
-                { rating: 5, comment: "Uçağa yetişmem gerekiyordu, çok yardımcı oldu.", route: "Çaydaçıra → Havalimanı" },
-                { rating: 5, comment: "Kibar iletişim, sabit ücrette hiç sorun çıkmadı.", route: "Merkez → Otogar" },
-            ],
-        },
-        {
-            id: 3,
-            fullName: "Ömer Şahin",
-            plate: "23 T 0275",
-            station: "Fırat Üniversitesi",
-            isActiveNow: true,
-            rating: 4.96,
-            ratingCount: 38,
-            reviews: [
-                { rating: 5, comment: "Yolu çok iyi biliyor, hızlı ve rahat bir yolculuktu.", route: "Fırat Üni → Şehir Hastanesi" },
-                { rating: 5, comment: "Araç içi tertemizdi, tavsiye ederim.", route: "Abdullahpaşa → Merkez" },
-            ],
-        },
-    ]
-    const [publicDrivers, setPublicDrivers] = React.useState<PublicDriver[]>(FALLBACK_DRIVERS)
+    const [publicDrivers, setPublicDrivers] = React.useState<PublicDriver[]>([])
     const [selectedDriverId, setSelectedDriverId] = React.useState<number | null>(null)
     const [reviewDriverId, setReviewDriverId] = React.useState<number | null>(null)
     React.useEffect(() => {
@@ -5612,7 +5496,7 @@ export default function StaysiftHero(props: HeroProps) {
                                                 const nextList = [newItem, ...savedAppointments].slice(0, 8)
                                                 setSavedAppointments(nextList)
                                                 try {
-                                                    localStorage.setItem("pt_scheduled_rides_v3", JSON.stringify(nextList))
+                                                    localStorage.setItem("pt_scheduled_rides_v4", JSON.stringify(nextList))
                                                 } catch {}
                                                 if (authUser?.phoneNumber && !cashPhone) {
                                                     setCashPhone(authUser.phoneNumber)

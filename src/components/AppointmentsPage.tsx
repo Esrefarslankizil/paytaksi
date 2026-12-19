@@ -20,7 +20,7 @@ type Appointment = {
     passengers?: Passenger[]
 }
 
-const STORAGE_KEY = "pt_scheduled_rides_v3"
+const STORAGE_KEY = "pt_scheduled_rides_v4"
 const MY_ROUTE_KEY = "pt_my_route_v1"
 const JOINED_KEY = "pt_joined_rides_v1"
 const ink = "#17191f"
@@ -28,78 +28,7 @@ const muted = "#737782"
 const accent = "#3a3af4"
 const green = "#0e8a5f"
 
-const sampleAppointments: Appointment[] = [
-    {
-        id: "seed-4",
-        from: "Çaydaçıra Mahallesi",
-        to: "Elazığ Havalimanı",
-        time: "Yarın · 07:30",
-        fromLat: 38.6615,
-        fromLng: 39.166,
-        toLat: 38.6069,
-        toLng: 39.2914,
-        isShared: true,
-        capacity: 3,
-        filled: 2,
-        discount: 60,
-        price: 130,
-        createdBy: "Burak Şahin",
-        passengers: [
-            { name: "Zeynep Arslan", from: "Elazığ Merkez", to: "Elazığ Havalimanı", fromCoord: [38.6748, 39.2225], toCoord: [38.6069, 39.2914] },
-        ],
-    },
-    {
-        id: "seed-1",
-        from: "Elazığ Merkez",
-        to: "Elazığ Havalimanı",
-        time: "Yarın · 18:30",
-        fromLat: 38.6748,
-        fromLng: 39.2225,
-        toLat: 38.6069,
-        toLng: 39.2914,
-        isShared: true,
-        capacity: 2,
-        filled: 1,
-        discount: 40,
-        price: 210,
-        createdBy: "Elif Yılmaz",
-    },
-    {
-        id: "seed-2",
-        from: "Fethi Sekin Şehir Hastanesi",
-        to: "Elysium Park AVM",
-        time: "Yarın · 19:15",
-        fromLat: 38.6742,
-        fromLng: 39.2598,
-        toLat: 38.6688,
-        toLng: 39.1932,
-        isShared: true,
-        capacity: 3,
-        filled: 2,
-        discount: 60,
-        price: 120,
-        createdBy: "Mert Kaya",
-        passengers: [
-            { name: "Caner Yıldız", from: "Elazığ Merkez (Çarşı)", to: "Elysium Park AVM", fromCoord: [38.6748, 39.2225], toCoord: [38.6688, 39.1932] },
-        ],
-    },
-    {
-        id: "seed-3",
-        from: "Fırat Üniversitesi",
-        to: "Elazığ Otogar",
-        time: "Yarın · 08:00",
-        fromLat: 38.679,
-        fromLng: 39.2025,
-        toLat: 38.6615,
-        toLng: 39.2475,
-        isShared: true,
-        capacity: 3,
-        filled: 1,
-        discount: 60,
-        price: 110,
-        createdBy: "Ayşe Demir",
-    },
-]
+const sampleAppointments: Appointment[] = []
 
 const ELAZIG_STOPS: Array<{ name: string; coord: [number, number] }> = [
     { name: "Çaydaçıra Mahallesi", coord: [38.6615, 39.166] },
@@ -131,9 +60,7 @@ function hasCoords(r: Appointment) {
 function ridePassengers(r: Appointment): Passenger[] {
     if (!hasCoords(r)) return []
     const owner: Passenger = { name: r.createdBy || "Yolcu 1", from: r.from, to: r.to, fromCoord: [r.fromLat!, r.fromLng!], toCoord: [r.toLat!, r.toLng!] }
-    const seed = sampleAppointments.find((s) => s.id === r.id)
-    const extra = r.passengers?.length ? r.passengers : seed?.passengers || []
-    return [owner, ...extra].slice(0, 3)
+    return [owner, ...(r.passengers || [])].slice(0, 3)
 }
 
 /** Ana sayfada girilen Nereden → Nereye rotası (katılan yolcunun kendi durakları) */
