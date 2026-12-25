@@ -10,6 +10,7 @@ namespace PayTaksi.Api.Controllers;
 
 public record CreateDriverDto(string FullName, string Phone, string Plate, string Station, string ShiftStart, string ShiftEnd);
 public record UpdateScheduleDto(string ShiftStart, string ShiftEnd, bool? IsEnabled);
+public record UpdatePricingDto(decimal? BaseFare, decimal? PerKmFare, decimal? MinFare);
 
 [ApiController]
 [Route("api/[controller]")]
@@ -86,6 +87,10 @@ public class DriversController : ControllerBase
                 d.FullName,
                 d.Plate,
                 d.Station,
+                d.City,
+                d.BaseFare,
+                d.PerKmFare,
+                d.MinFare,
                 d.IsBusy,
                 isActiveNow = d.IsActiveAt(now),
                 rating = avg,
@@ -119,6 +124,10 @@ public class DriversController : ControllerBase
             d.Phone,
             d.Plate,
             d.Station,
+            d.City,
+            d.BaseFare,
+            d.PerKmFare,
+            d.MinFare,
             shiftStart = d.ShiftStart.ToString("HH:mm"),
             shiftEnd = d.ShiftEnd.ToString("HH:mm"),
             d.PausedUntil,
@@ -158,6 +167,19 @@ public class DriversController : ControllerBase
         if (dto.IsEnabled.HasValue) d.IsEnabled = dto.IsEnabled.Value;
         await _db.SaveChangesAsync();
         return Ok(new { d.Id, shiftStart = d.ShiftStart.ToString("HH:mm"), shiftEnd = d.ShiftEnd.ToString("HH:mm"), isActiveNow = d.IsActiveAt(DateTime.Now) });
+    }
+
+    [HttpPut("{id:int}/pricing")]
+    public async Task<IActionResult> UpdatePricing(int id, UpdatePricingDto dto)
+    {
+        var d = await _db.Drivers.FindAsync(id);
+        if (d is null) return NotFound();
+        if (!await CanAccessDriverAsync(d)) return Forbid();
+        d.BaseFare = dto.BaseFare.HasValue && dto.BaseFare.Value > 0 ? Math.Round(dto.BaseFare.Value, 2) : null;
+        d.PerKmFare = dto.PerKmFare.HasValue && dto.PerKmFare.Value > 0 ? Math.Round(dto.PerKmFare.Value, 2) : null;
+        d.MinFare = dto.MinFare.HasValue && dto.MinFare.Value > 0 ? Math.Round(dto.MinFare.Value, 2) : null;
+        await _db.SaveChangesAsync();
+        return Ok(new { d.Id, d.BaseFare, d.PerKmFare, d.MinFare });
     }
 
     /// <summary>Sürücüyü bugünlük kapatır; ertesi gün vardiya saatinde otomatik tekrar aktif olur.</summary>

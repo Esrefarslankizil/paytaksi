@@ -14,9 +14,13 @@ import ServiceAreasPage from "./components/ServiceAreasPage"
 import Footer from "./components/Footer"
 import AppointmentsPage from "./components/AppointmentsPage"
 import RateDriverPage from "./components/RateDriverPage"
+import AppointmentAcceptPage from "./components/AppointmentAcceptPage"
 
 function App() {
     const path = window.location.pathname
+    if (path.startsWith("/randevu-onay")) {
+        return <AppointmentAcceptPage />
+    }
     if (path.startsWith("/randevular")) {
         return <AppointmentsPage />
     }

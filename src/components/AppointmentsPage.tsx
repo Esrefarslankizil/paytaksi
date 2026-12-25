@@ -99,6 +99,67 @@ function RoutePreview({ passengers, height }: { passengers: Passenger[]; height?
     )
 }
 
+const OWNER_TOKENS_KEY = "pt_owner_tokens_v1"
+const CONTACT_KEY = "pt_contact_v1"
+
+function getApiUrl() {
+    const envUrl = (import.meta as any).env?.VITE_API_URL
+    if (envUrl) return String(envUrl).replace(/\/$/, "")
+    const h = window.location.hostname
+    if (h === "localhost" || h.startsWith("10.") || h.startsWith("192.168.") || h.startsWith("127.")) return `http://${h}:5080`
+    return "https://api.paytaksi.com.tr"
+}
+
+function readOwnerTokens(): Record<string, string> {
+    try {
+        const v = JSON.parse(localStorage.getItem(OWNER_TOKENS_KEY) || "{}")
+        return v && typeof v === "object" ? v : {}
+    } catch { return {} }
+}
+
+function readContact(): { name: string; phone: string } {
+    try {
+        const v = JSON.parse(localStorage.getItem(CONTACT_KEY) || "null")
+        if (v && typeof v.phone === "string") return { name: String(v.name || ""), phone: v.phone }
+    } catch {}
+    return { name: "", phone: "" }
+}
+
+function validPhone(p: string) {
+    const d = p.replace(/\D/g, "")
+    return (d.length === 10 && d.startsWith("5")) || (d.length === 11 && d.startsWith("05")) || (d.length === 12 && d.startsWith("905"))
+}
+
+async function apiJson(path: string, init?: RequestInit) {
+    const res = await fetch(`${getApiUrl()}${path}`, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers || {}) } })
+    const data = await res.json().catch(() => null)
+    if (!res.ok) throw new Error((data && data.message) || `Sunucu hatası (${res.status})`)
+    return data
+}
+
+/** Sunucudaki randevuyu sayfadaki Appointment formatına çevirir */
+function fromServer(a: any, ownerTokens: Record<string, string>): Appointment {
+    const id = `s-${a.id}`
+    const d = new Date(a.scheduledAt)
+    return {
+        id,
+        from: a.from,
+        to: a.to,
+        time: toLocalInput(d).replace("T", " · "),
+        ts: d.getTime(),
+        fromLat: a.fromLat ?? undefined,
+        fromLng: a.fromLng ?? undefined,
+        toLat: a.toLat ?? undefined,
+        toLng: a.toLng ?? undefined,
+        isShared: a.capacity > 1,
+        capacity: a.capacity,
+        filled: a.filled,
+        discount: a.capacity === 3 ? 60 : a.capacity === 2 ? 40 : 0,
+        price: 150,
+        createdBy: ownerTokens[id] ? "Siz" : a.createdBy,
+    }
+}
+
 function readAppointments(): Appointment[] {
     try {
         const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null")
@@ -166,6 +227,7 @@ export default function AppointmentsPage() {
         }
     }, [myRoute])
     const [createOpen, setCreateOpen] = React.useState(false)
+    const [editingId, setEditingId] = React.useState<string | null>(null)
     const [createFrom, setCreateFrom] = React.useState(() => myRoute?.from || "Elazığ Merkez (Çarşı)")
     const [createTo, setCreateTo] = React.useState(() => myRoute?.to || "Elazığ Havalimanı")
     const [createTime, setCreateTime] = React.useState(() => {
@@ -173,10 +235,48 @@ export default function AppointmentsPage() {
         d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0)
         return toLocalInput(d)
     })
-    const [createCapacity, setCreateCapacity] = React.useState<2 | 3>(3)
+    const [createCapacity, setCreateCapacity] = React.useState<1 | 2 | 3>(3)
     const [createErr, setCreateErr] = React.useState<string | null>(null)
     const [createdNotice, setCreatedNotice] = React.useState<string | null>(null)
+    const [createdModal, setCreatedModal] = React.useState<Appointment | null>(null)
     const [partySize, setPartySize] = React.useState(1)
+    const [ownerTokens, setOwnerTokens] = React.useState<Record<string, string>>(readOwnerTokens)
+    const [contact, setContact] = React.useState(readContact)
+    const [submitting, setSubmitting] = React.useState(false)
+    const [joinErr, setJoinErr] = React.useState<string | null>(null)
+    const [publicDrivers, setPublicDrivers] = React.useState<Array<{ id: number; fullName: string; plate: string; station: string; rating: number; baseFare?: number | null; perKmFare?: number | null }>>([])
+    const [selectedDriverId, setSelectedDriverId] = React.useState<number | null>(null)
+    React.useEffect(() => {
+        if (!createOpen) return
+        fetch(`${getApiUrl()}/api/drivers/public`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((list) => { if (Array.isArray(list)) setPublicDrivers(list) })
+            .catch(() => {})
+    }, [createOpen])
+    const saveContact = () => {
+        try { localStorage.setItem(CONTACT_KEY, JSON.stringify(contact)) } catch {}
+    }
+
+    // Sunucudaki güncel randevuları çek (diğer kullanıcıların randevuları da görünsün)
+    React.useEffect(() => {
+        let alive = true
+        apiJson("/api/appointments")
+            .then((list: any[]) => {
+                if (!alive || !Array.isArray(list)) return
+                const tokens = readOwnerTokens()
+                const server = list.map((a) => fromServer(a, tokens))
+                setAppointments((prev) => {
+                    const prevById = new Map(prev.map((p) => [p.id, p]))
+                    const merged = server.map((s) => ({ ...s, passengers: prevById.get(s.id)?.passengers }))
+                    const localOnly = prev.filter((p) => !p.id.startsWith("s-"))
+                    const next = [...merged, ...localOnly]
+                    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)) } catch {}
+                    return next
+                })
+            })
+            .catch(() => {})
+        return () => { alive = false }
+    }, [])
     const [joinedIds, setJoinedIds] = React.useState<string[]>(() => {
         try {
             const parsed = JSON.parse(localStorage.getItem(JOINED_KEY) || "[]")
@@ -184,11 +284,13 @@ export default function AppointmentsPage() {
         } catch { return [] }
     })
 
+    const isOwnRide = (ride: Appointment) => ride.createdBy === "Siz" || ride.id.startsWith("u-") || !!ownerTokens[ride.id]
+
     const filteredRaw = appointments.filter((ride) => {
         const text = `${ride.from} ${ride.to}`.toLocaleLowerCase("tr-TR")
         const matchesQuery = text.includes(query.trim().toLocaleLowerCase("tr-TR"))
         const matchesDay = day === "Tümü" || dayLabel(ride.time) === day
-        return matchesQuery && matchesDay && ride.isShared && ride.filled < ride.capacity
+        return matchesQuery && matchesDay && (isOwnRide(ride) || (ride.isShared && ride.filled < ride.capacity))
     })
 
     // Kullanıcının girdiği rotaya göre en verimli + en ucuz yol üstü eşleşmeleri bul ve üste sırala
@@ -201,10 +303,40 @@ export default function AppointmentsPage() {
         () => [...filteredRaw].sort((a, b) => (matchMap.get(b.id)?.score ?? -1) - (matchMap.get(a.id)?.score ?? -1)),
         [filteredRaw, matchMap]
     )
-    const bestMatch = matchList[0] || null
+    const bestMatch = matchList.find((m) => !isOwnRide(m.ride)) || null
 
-    const handleCreateAppointment = (e: React.FormEvent) => {
+    const openEditModal = (ride: Appointment) => {
+        setEditingId(ride.id)
+        setCreateFrom(ride.from)
+        setCreateTo(ride.to)
+        const d = appointmentDate(ride.time) || (ride.ts ? new Date(ride.ts) : new Date(Date.now() + 2 * 60 * 60 * 1000))
+        setCreateTime(toLocalInput(d))
+        setCreateCapacity(ride.capacity === 1 ? 1 : ride.capacity === 2 ? 2 : 3)
+        setCreateErr(null)
+        setCreateOpen(true)
+    }
+
+    const handleDeleteAppointment = async (id: string) => {
+        if (id.startsWith("s-")) {
+            try {
+                await apiJson(`/api/appointments/${id.slice(2)}/delete`, { method: "POST", body: JSON.stringify({ ownerToken: ownerTokens[id] || "" }) })
+            } catch (err: any) {
+                setCreatedNotice(`Randevu silinemedi: ${err?.message || "bağlantı hatası"}`)
+                return
+            }
+        }
+        const updated = appointments.filter((r) => r.id !== id)
+        setAppointments(updated)
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
+        } catch {}
+        if (openMapId === id) setOpenMapId(null)
+        setCreatedNotice("Randevunuz silindi.")
+    }
+
+    const handleCreateAppointment = async (e: React.FormEvent) => {
         e.preventDefault()
+        if (submitting) return
         setCreateErr(null)
         const from = createFrom.trim()
         const to = createTo.trim()
@@ -212,6 +344,11 @@ export default function AppointmentsPage() {
             setCreateErr("Lütfen nereden ve nereye bilgilerini girin.")
             return
         }
+        if (!validPhone(contact.phone)) {
+            setCreateErr("Bilgilendirme mesajları için geçerli bir cep telefonu girin (örn. 05XX XXX XX XX).")
+            return
+        }
+        saveContact()
         const ts = new Date(createTime).getTime()
         const nowMs = Date.now()
         const maxMs = nowMs + 7 * 24 * 60 * 60 * 1000
@@ -225,8 +362,82 @@ export default function AppointmentsPage() {
         }
         const fromCoord = myRoute && myRoute.from === from ? myRoute.fromCoord : guessCoord(from, [38.6748, 39.2225])
         const toCoord = myRoute && myRoute.to === to ? myRoute.toCoord : guessCoord(to, [38.6069, 39.2914])
+        if (editingId) {
+            if (editingId.startsWith("s-")) {
+                setSubmitting(true)
+                try {
+                    await apiJson(`/api/appointments/${editingId.slice(2)}`, {
+                        method: "PUT",
+                        body: JSON.stringify({ ownerToken: ownerTokens[editingId] || "", from, to, fromLat: fromCoord[0], fromLng: fromCoord[1], toLat: toCoord[0], toLng: toCoord[1], scheduledAt: `${createTime}:00`, capacity: createCapacity }),
+                    })
+                } catch (err: any) {
+                    setCreateErr(`Güncellenemedi: ${err?.message || "bağlantı hatası"}`)
+                    return
+                } finally {
+                    setSubmitting(false)
+                }
+            }
+            const updated = appointments.map((r) =>
+                r.id === editingId
+                    ? {
+                        ...r,
+                        from,
+                        to,
+                        time: createTime.replace("T", " · "),
+                        ts,
+                        fromLat: fromCoord[0],
+                        fromLng: fromCoord[1],
+                        toLat: toCoord[0],
+                        toLng: toCoord[1],
+                        capacity: createCapacity,
+                        isShared: createCapacity > 1,
+                        discount: createCapacity === 3 ? 60 : createCapacity === 2 ? 40 : 0,
+                    }
+                    : r
+            )
+            setAppointments(updated)
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
+            } catch {}
+            setEditingId(null)
+            setCreateOpen(false)
+            setCreatedNotice("Randevunuz güncellendi.")
+            return
+        }
+        // Sunucuya kaydet -> admin + aynı ildeki sürücülere WhatsApp bildirimi gider
+        setSubmitting(true)
+        let serverId: string | null = null
+        try {
+            const res = await apiJson("/api/appointments", {
+                method: "POST",
+                body: JSON.stringify({
+                    from, to,
+                    fromLat: fromCoord[0], fromLng: fromCoord[1], toLat: toCoord[0], toLng: toCoord[1],
+                    scheduledAt: `${createTime}:00`,
+                    capacity: createCapacity,
+                    creatorName: contact.name.trim() || null,
+                    creatorPhone: contact.phone,
+                    preferredDriverId: selectedDriverId,
+                }),
+            })
+            serverId = `s-${res.appointment.id}`
+            const nextTokens = { ...ownerTokens, [serverId]: res.ownerToken }
+            setOwnerTokens(nextTokens)
+            try { localStorage.setItem(OWNER_TOKENS_KEY, JSON.stringify(nextTokens)) } catch {}
+        } catch (err: any) {
+            // Sunucu kapalı / ulaşılamıyorsa (Failed to fetch) randevuyu yerelde oluştur, kullanıcıyı engelleme
+            const offline = err instanceof TypeError
+            if (!offline) {
+                setCreateErr(`Randevu oluşturulamadı: ${err?.message || "bilinmeyen hata"}`)
+                return
+            }
+            serverId = `u-${Date.now()}`
+            setCreatedNotice("Sunucuya şu an ulaşılamıyor; randevunuz bu cihazda kaydedildi ancak admin ve sürücülere WhatsApp bildirimi gönderilemedi.")
+        } finally {
+            setSubmitting(false)
+        }
         const newAp: Appointment = {
-            id: `u-${Date.now()}`,
+            id: serverId,
             from,
             to,
             time: createTime.replace("T", " · "),
@@ -235,10 +446,10 @@ export default function AppointmentsPage() {
             fromLng: fromCoord[1],
             toLat: toCoord[0],
             toLng: toCoord[1],
-            isShared: true,
+            isShared: createCapacity > 1,
             capacity: createCapacity,
             filled: 1,
-            discount: createCapacity === 3 ? 60 : 40,
+            discount: createCapacity === 3 ? 60 : createCapacity === 2 ? 40 : 0,
             price: 150,
             createdBy: "Siz",
         }
@@ -248,14 +459,35 @@ export default function AppointmentsPage() {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
         } catch {}
         setCreateOpen(false)
-        setCreatedNotice("Randevunuz oluşturuldu! Yolculuğunuza başka bir müşteri eklendiğinde size mesajla anında bilgi vereceğiz.")
+        setCreatedModal(newAp)
     }
 
-    const confirmJoin = () => {
-        if (!selected) return
+    const confirmJoin = async () => {
+        if (!selected || submitting) return
+        setJoinErr(null)
+        if (selected.id.startsWith("s-")) {
+            if (!validPhone(contact.phone)) {
+                setJoinErr("Bilgilendirme mesajları için geçerli bir cep telefonu girin.")
+                return
+            }
+            saveContact()
+            setSubmitting(true)
+            try {
+                await apiJson(`/api/appointments/${selected.id.slice(2)}/join`, {
+                    method: "POST",
+                    body: JSON.stringify({ name: contact.name.trim() || null, phone: contact.phone, seats: partySize }),
+                })
+            } catch (err: any) {
+                setJoinErr(err?.message || "Katılım tamamlanamadı.")
+                return
+            } finally {
+                setSubmitting(false)
+            }
+        }
+        const joinName = contact.name.trim() || "Yolcu"
         const me: Passenger = myRoute
-            ? { ...myRoute, name: "Siz", isMe: true }
-            : { name: "Siz", isMe: true, from: selected.from, to: selected.to, fromCoord: [selected.fromLat ?? 38.6748, selected.fromLng ?? 39.2225], toCoord: [selected.toLat ?? 38.6069, selected.toLng ?? 39.2914] }
+            ? { ...myRoute, name: joinName, isMe: true }
+            : { name: joinName, isMe: true, from: selected.from, to: selected.to, fromCoord: [selected.fromLat ?? 38.6748, selected.fromLng ?? 39.2225], toCoord: [selected.toLat ?? 38.6069, selected.toLng ?? 39.2914] }
         const updated = appointments.map((ride) => ride.id === selected.id ? { ...ride, filled: Math.min(ride.capacity, ride.filled + partySize), passengers: [...(ride.passengers || []), me] } : ride)
         const nextJoined = [...new Set([...joinedIds, selected.id])]
         setAppointments(updated)
@@ -266,7 +498,23 @@ export default function AppointmentsPage() {
         } catch {}
         setSelected(null)
         setPartySize(1)
+        setCreatedNotice("Yolculuğa katıldınız! Randevu sahibine ve sürücüye bilgi verildi; sürücü onayladığında size mesaj gelecek.")
     }
+
+    const contactTile = (
+        <div className="pt-tile" style={{ padding: "8px 12px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+                <span className="pt-label">Ad Soyad</span>
+                <input value={contact.name} onChange={(e) => setContact({ ...contact, name: e.target.value })} placeholder="Adınız" autoComplete="name"
+                    style={{ border: 0, outline: "none", background: "transparent", font: "inherit", fontSize: 13.5, fontWeight: 650, color: ink, width: "100%" }} />
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0, borderLeft: "1px solid rgba(16,17,20,0.08)", paddingLeft: 10 }}>
+                <span className="pt-label">Cep telefonu</span>
+                <input value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} placeholder="05XX XXX XX XX" inputMode="tel" autoComplete="tel"
+                    style={{ border: 0, outline: "none", background: "transparent", font: "inherit", fontSize: 13.5, fontWeight: 650, color: ink, width: "100%" }} />
+            </label>
+        </div>
+    )
 
     if (!myRoute) return null
 
@@ -339,9 +587,86 @@ export default function AppointmentsPage() {
                 .ap-dialog-price { display:flex; justify-content:space-between; align-items:center; margin:16px 0; color:${muted}; font-size:12px; }
                 .ap-dialog-price strong { color:${ink}; font-size:20px; letter-spacing:-.04em; }
                 .ap-dialog-cta { display:flex; width:100%; justify-content:center; align-items:center; gap:8px; padding:13px; border:0; border-radius:12px; background:${green}; color:white; font-size:13px; font-weight:750; cursor:pointer; }
+                .pt-ghost { cursor:pointer; transition:background .15s ease, transform .15s ease; }
+                .pt-ghost:hover { background:rgba(255,255,255,0.78) !important; }
+                .pt-ghost:active { transform:scale(.985); }
+                .pt-pill { display:inline-flex; align-items:center; gap:6px; flex:none; padding:7px 12px; border-radius:999px; font-size:12.5px; background:rgba(58,58,244,0.08); border:1px solid rgba(58,58,244,0.16); }
+                .pt-pill b { font-family:'JetBrains Mono', ui-monospace, monospace; font-weight:600; color:${accent}; }
+                .pt-pill-tag { font-family:'JetBrains Mono', ui-monospace, monospace; font-size:11px; font-weight:700; color:#fff; background:${accent}; padding:3px 7px; border-radius:999px; }
                 .ap-disclaimer { margin:11px 0 0 !important; text-align:center; font-size:10px !important; }
                 @media(max-width:700px) { .ap-nav{height:64px;padding:0 17px}.ap-brand{font-size:17px}.ap-content{padding:18px 16px 50px}.ap-hero{padding:27px 23px 77px;border-radius:21px}.ap-hero-tag{left:22px;right:auto;bottom:20px}.ap-toolbar{align-items:stretch;flex-direction:column}.ap-search{width:100%}.ap-grid{grid-template-columns:1fr}.ap-card{padding:18px}.ap-filter{padding:9px 13px}.ap-count{margin-top:1px} }
-                @media(prefers-reduced-motion:reduce){.ap-card,.ap-join{transition:none}}
+                /* ───── Şık yeniden tasarım (cam / glass dili) ───── */
+                .appointments-page { position:relative; isolation:isolate; overflow-x:hidden; background:
+                    radial-gradient(900px 520px at 12% -8%, rgba(58,58,244,0.13), transparent 60%),
+                    radial-gradient(760px 480px at 100% 4%, rgba(14,138,95,0.10), transparent 60%),
+                    linear-gradient(180deg,#f7f7fb 0%,#f2f1ee 100%); }
+                .ap-nav { position:sticky; top:0; z-index:15; max-width:none; padding:0 max(28px, calc((100vw - 1180px)/2 + 28px)); background:rgba(247,247,251,0.72); backdrop-filter:saturate(1.6) blur(18px); -webkit-backdrop-filter:saturate(1.6) blur(18px); border-bottom:1px solid rgba(16,17,20,0.06); }
+                .ap-brand-mark { background:linear-gradient(145deg,#5151ff,${accent}); box-shadow:0 8px 20px -6px rgba(58,58,244,.55), inset 0 1px 0 rgba(255,255,255,.35); }
+                .ap-back { background:rgba(255,255,255,0.7); border:1px solid rgba(255,255,255,0.95); box-shadow:inset 0 1px 0 #fff, 0 1px 2px rgba(16,17,20,.05), 0 6px 16px -10px rgba(16,17,20,.25); transition:transform .15s ease, background .15s ease; }
+                .ap-back:hover { background:#fff; transform:translateY(-1px); }
+                .ap-hero { padding:42px 44px; border-radius:30px; background:
+                    radial-gradient(520px 260px at 92% 120%, rgba(110,231,183,0.28), transparent 60%),
+                    radial-gradient(620px 320px at 105% -20%, rgba(99,99,255,0.55), transparent 60%),
+                    linear-gradient(120deg,#14151f 0%,#1f2033 55%,#2a2a6b 100%);
+                    box-shadow:0 30px 60px -28px rgba(28,27,60,.55), inset 0 1px 0 rgba(255,255,255,.08); }
+                .ap-hero h1 { font-weight:800; }
+                .ap-hero-tag { border-radius:999px; padding:10px 15px; background:rgba(255,255,255,0.10); box-shadow:inset 0 1px 0 rgba(255,255,255,.18); }
+                .ap-filters { background:rgba(255,255,255,0.55); border:1px solid rgba(255,255,255,0.95); box-shadow:inset 0 1px 0 #fff, 0 6px 18px -12px rgba(16,17,20,.25); backdrop-filter:blur(12px); }
+                .ap-filter { transition:background .15s ease, color .15s ease; }
+                .ap-filter.active { color:#fff; background:${ink}; box-shadow:0 6px 14px -6px rgba(16,17,20,.45); }
+                .ap-search { background:rgba(255,255,255,0.7); border:1px solid rgba(255,255,255,0.95); box-shadow:inset 0 1px 0 #fff, 0 6px 18px -12px rgba(16,17,20,.25); border-radius:14px; transition:box-shadow .15s ease; }
+                .ap-search:focus-within { box-shadow:0 0 0 3px rgba(58,58,244,.16), inset 0 1px 0 #fff; }
+                .ap-count { font-weight:650; letter-spacing:.01em; }
+                .ap-card { border-radius:24px; background:rgba(255,255,255,0.72); border:1px solid rgba(255,255,255,0.95); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+                    box-shadow:inset 0 1px 0 #fff, 0 1px 2px rgba(16,17,20,.04), 0 18px 40px -26px rgba(16,17,20,.35); }
+                .ap-card:hover { transform:translateY(-3px); box-shadow:inset 0 1px 0 #fff, 0 2px 4px rgba(16,17,20,.04), 0 26px 50px -26px rgba(16,17,20,.42); }
+                .ap-badge { border:1px solid rgba(14,138,95,.18); background:rgba(14,138,95,.08); }
+                .ap-time { padding:5px 10px; border-radius:999px; background:rgba(16,17,20,.04); font-family:'JetBrains Mono', ui-monospace, monospace; font-size:11.5px; }
+                .ap-route { padding:14px; border-radius:18px; background:rgba(247,247,251,.8); border:1px solid rgba(16,17,20,.05); }
+                .ap-card-bottom { border-top:0; padding-top:4px; }
+                .ap-owner { padding-top:12px; border-top:1px dashed rgba(16,17,20,.08); flex-wrap:wrap; }
+                .ap-join { border-radius:14px; padding:12px 16px; background:linear-gradient(145deg,#5151ff,${accent}); box-shadow:0 10px 22px -10px rgba(58,58,244,.65), inset 0 1px 0 rgba(255,255,255,.25); }
+                .ap-join:disabled { background:rgba(14,138,95,.10); color:${green}; }
+                .ap-note { border-radius:18px; background:rgba(255,255,255,.6); border:1px solid rgba(255,255,255,.95); box-shadow:inset 0 1px 0 #fff, 0 10px 24px -18px rgba(16,17,20,.3); font-size:12px; }
+                .ap-empty { border-radius:24px; background:rgba(255,255,255,.55); }
+                .ap-overlay { z-index:40; background:rgba(16,17,26,.42); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); animation:apFade .2s ease; }
+                .ap-overlay > * { animation:apPop .26s cubic-bezier(.2,.9,.3,1.2); }
+                .ap-dialog { border-radius:26px; background:rgba(250,250,252,.94); }
+                @keyframes apFade { from{opacity:0} to{opacity:1} }
+                @keyframes apPop { from{opacity:0; transform:translateY(14px) scale(.97)} to{opacity:1; transform:none} }
+                @keyframes apSheet { from{transform:translateY(100%)} to{transform:none} }
+
+                /* ───── Tablet ───── */
+                @media(max-width:960px) { .ap-hero-tag{position:relative;right:auto;bottom:auto;display:inline-flex;margin-top:18px} .ap-hero{padding:34px 30px} }
+
+                /* ───── Telefon ───── */
+                @media(max-width:700px) {
+                    .ap-nav{height:60px;padding:0 16px}
+                    .ap-back{padding:8px 12px;font-size:12px}
+                    .ap-content{padding:14px 14px calc(96px + env(safe-area-inset-bottom))}
+                    .ap-hero{padding:26px 22px 24px;border-radius:24px}
+                    .ap-hero h1{font-size:28px;margin:10px 0 8px}
+                    .ap-hero p{font-size:13.5px;line-height:1.6}
+                    .ap-hero-tag{position:relative;left:auto;bottom:auto;margin-top:16px;font-size:11.5px}
+                    .ap-toolbar{margin:18px 0 14px;gap:10px}
+                    .ap-toolbar > div:last-child{display:grid !important;grid-template-columns:1fr;gap:10px !important}
+                    .ap-filters{width:100%;justify-content:space-between}
+                    .ap-filter{flex:1;padding:10px 0;font-size:12.5px}
+                    .ap-search{width:100%;height:46px}
+                    .ap-toolbar .ap-join{position:fixed;z-index:14;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));height:52px !important;border-radius:16px !important;font-size:14px;box-shadow:0 18px 36px -14px rgba(58,58,244,.75), inset 0 1px 0 rgba(255,255,255,.25)}
+                    .ap-grid{gap:12px}
+                    .ap-card{padding:16px;border-radius:22px}
+                    .ap-card:hover{transform:none}
+                    .ap-route{margin:14px 0 12px;padding:12px}
+                    .ap-stop strong{white-space:normal;font-size:14px}
+                    .ap-card-bottom{flex-direction:column;align-items:stretch;gap:12px}
+                    .ap-card-bottom .ap-join{width:100%;padding:13px 16px;font-size:13px}
+                    .ap-owner > span:last-child, .ap-owner > button:last-child{margin-left:0 !important;width:100%;justify-content:space-between}
+                    .ap-owner > button:last-child{text-align:left;padding:6px 0 0}
+                    .ap-overlay{place-items:end center;padding:0}
+                    .ap-overlay > *{width:100% !important;max-width:100% !important;border-radius:26px 26px 0 0 !important;padding-bottom:calc(22px + env(safe-area-inset-bottom)) !important;max-height:92dvh;overflow-y:auto;animation:apSheet .3s cubic-bezier(.2,.9,.3,1)}
+                }
+                @media(prefers-reduced-motion:reduce){.ap-card,.ap-join{transition:none}.ap-overlay,.ap-overlay > *{animation:none}}
             `}</style>
 
             <header className="ap-nav">
@@ -367,7 +692,7 @@ export default function AppointmentsPage() {
                             type="button"
                             className="ap-join"
                             style={{ height: 43, padding: "0 18px", borderRadius: 13 }}
-                            onClick={() => { setCreateErr(null); setCreateOpen(true) }}
+                            onClick={() => { setEditingId(null); setCreateErr(null); setCreateOpen(true) }}
                         >
                             + Randevu oluştur
                         </button>
@@ -491,12 +816,25 @@ export default function AppointmentsPage() {
                                         Ücret katılımda rotanıza göre hesaplanır
                                     </div>
                                 </div>
-                                <button className="ap-join" disabled={joined} onClick={() => { setSelected(ride); setPartySize(1) }}>
-                                    {joined ? <><Icon name="check" size={16} /> Katıldınız</> : <>Yolculuğa katıl <Icon name="arrow" size={15} /></>}
-                                </button>
+                                {isOwnRide(ride) ? (
+                                    <button className="ap-join" onClick={() => setOpenMapId(ride.id)}>
+                                        <Icon name="pin" size={15} /> Rotayı haritada gör
+                                    </button>
+                                ) : (
+                                    <button className="ap-join" disabled={joined} onClick={() => { setSelected(ride); setPartySize(1) }}>
+                                        {joined ? <><Icon name="check" size={16} /> Katıldınız</> : <>Yolculuğa katıl <Icon name="arrow" size={15} /></>}
+                                    </button>
+                                )}
                             </div>
                             <div className="ap-owner"><span className="ap-owner-avatar">{(ride.createdBy || "P").trim().charAt(0).toLocaleUpperCase("tr-TR")}</span><span>Randevuyu oluşturan <strong>{ride.createdBy || "PayTaksi yolcusu"}</strong></span>
-                                {hasCoords(ride) && <button onClick={() => setOpenMapId(ride.id)} style={{ marginLeft: "auto", border: 0, background: "none", color: accent, fontWeight: 700, fontSize: 11.5, cursor: "pointer" }}>Rotayı haritada gör</button>}
+                                {isOwnRide(ride) ? (
+                                    <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 10 }}>
+                                        <button type="button" onClick={() => openEditModal(ride)} style={{ border: 0, background: "none", color: accent, fontWeight: 700, fontSize: 11.5, cursor: "pointer" }}>Güncelle</button>
+                                        <button type="button" onClick={() => handleDeleteAppointment(ride.id)} style={{ border: 0, background: "none", color: "#b91c1c", fontWeight: 700, fontSize: 11.5, cursor: "pointer" }}>Yolculuğu sil</button>
+                                    </span>
+                                ) : (
+                                    hasCoords(ride) && <button onClick={() => setOpenMapId(ride.id)} style={{ marginLeft: "auto", border: 0, background: "none", color: accent, fontWeight: 700, fontSize: 11.5, cursor: "pointer" }}>Rotayı haritada gör</button>
+                                )}
                             </div>
                         </article>
                     }) : <div className="ap-empty"><div className="ap-empty-mark"><Icon name="search" size={21} /></div><h3>Uygun randevu bulamadık</h3><p>Başka bir gün seçebilir veya farklı bir güzergâh arayabilirsin.</p></div>}
@@ -516,9 +854,9 @@ export default function AppointmentsPage() {
                     <RouteMapModal
                         stops={planned.stops}
                         km={planned.km}
-                        title="Randevu oluştur"
+                        title={editingId ? "Randevuyu güncelle" : "Randevu oluştur"}
                         subtitle={`En fazla 7 gün · ~${planned.km} km`}
-                        onClose={() => setCreateOpen(false)}
+                        onClose={() => { setCreateOpen(false); setEditingId(null) }}
                         footer={
                             <form onSubmit={handleCreateAppointment} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                                 <datalist id="elazig-stops-list">
@@ -557,39 +895,264 @@ export default function AppointmentsPage() {
                                         style={{ border: 0, outline: "none", background: "transparent", fontFamily: "'JetBrains Mono', ui-monospace, monospace", fontSize: 13, fontWeight: 600, color: ink }}
                                     />
                                 </label>
-                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                                    {([2, 3] as const).map((cap) => (
+                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+                                    {([1, 2, 3] as const).map((cap) => (
                                         <button
                                             key={cap}
                                             type="button"
                                             onClick={() => setCreateCapacity(cap)}
                                             style={{
-                                                padding: "9px 10px",
+                                                padding: "9px 8px",
                                                 borderRadius: 13,
                                                 border: createCapacity === cap ? `1.5px solid ${green}` : "1px solid rgba(16,17,20,0.10)",
                                                 background: createCapacity === cap ? "rgba(14,138,95,0.12)" : "rgba(255,255,255,0.72)",
                                                 color: createCapacity === cap ? green : ink,
                                                 fontWeight: 700,
-                                                fontSize: 12.5,
+                                                fontSize: 12,
                                                 cursor: "pointer",
                                             }}
                                         >
-                                            {cap} Kişilik (%{cap === 3 ? 60 : 40}'a kadar)
+                                            {cap === 1 ? "1 Kişilik (Özel)" : `${cap} Kişilik (%${cap === 3 ? 60 : 40})`}
                                         </button>
                                     ))}
                                 </div>
+                                {contactTile}
+                                <div className="pt-tile" style={{ padding: "10px 12px" }}>
+                                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 7 }}>
+                                        <span className="pt-label">Taksi &amp; Sürücü Seç</span>
+                                        <span style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace", fontSize: 11, fontWeight: 700, color: selectedDriverId ? accent : muted }}>
+                                            {selectedDriverId ? `✓ ${publicDrivers.find((d) => d.id === selectedDriverId)?.plate || "Seçildi"}` : "Otomatik"}
+                                        </span>
+                                    </div>
+                                    <div style={{ display: "flex", gap: 7, overflowX: "auto", paddingBottom: 2, scrollbarWidth: "none" }}>
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelectedDriverId(null)}
+                                            style={{
+                                                flex: "none", padding: "8px 11px", borderRadius: 12, textAlign: "left", cursor: "pointer",
+                                                border: selectedDriverId === null ? `1.5px solid ${accent}` : "1px solid rgba(16,17,20,0.10)",
+                                                background: selectedDriverId === null ? "rgba(58,58,244,0.10)" : "#fff",
+                                                color: selectedDriverId === null ? accent : ink, fontSize: 12, fontWeight: 700,
+                                            }}
+                                        >
+                                            <div>{selectedDriverId === null ? "✓ " : ""}En Yakın</div>
+                                            <div style={{ fontSize: 10, opacity: 0.75, fontWeight: 600 }}>Otomatik</div>
+                                        </button>
+                                        {publicDrivers.map((drv) => {
+                                            const active = selectedDriverId === drv.id
+                                            return (
+                                                <button
+                                                    key={drv.id}
+                                                    type="button"
+                                                    onClick={() => setSelectedDriverId(drv.id)}
+                                                    style={{
+                                                        flex: "none", padding: "8px 11px", borderRadius: 12, textAlign: "left", cursor: "pointer", minWidth: 145,
+                                                        border: active ? `1.5px solid ${accent}` : "1px solid rgba(16,17,20,0.10)",
+                                                        background: active ? "rgba(58,58,244,0.10)" : "#fff",
+                                                        color: ink,
+                                                    }}
+                                                >
+                                                    <div style={{ display: "flex", justifyContent: "space-between", gap: 6, fontSize: 12, fontWeight: 700, color: active ? accent : ink }}>
+                                                        <span>{active ? "✓ " : ""}{drv.fullName}</span>
+                                                        <span style={{ color: "#b45309" }}>★ {Number(drv.rating || 5).toFixed(1)}</span>
+                                                    </div>
+                                                    <div style={{ fontSize: 10.5, color: muted, marginTop: 1 }}>{drv.plate} · {drv.station}</div>
+                                                    {(drv.baseFare != null || drv.perKmFare != null) && (
+                                                        <div style={{ fontSize: 10, fontWeight: 700, color: green, marginTop: 2 }}>
+                                                            {drv.baseFare != null ? `${drv.baseFare} TL` : ""}{drv.baseFare != null && drv.perKmFare != null ? " · " : ""}{drv.perKmFare != null ? `${drv.perKmFare} TL/km` : ""}
+                                                        </div>
+                                                    )}
+                                                </button>
+                                            )
+                                        })}
+                                    </div>
+                                </div>
                                 {createErr && <div style={{ fontSize: 12, fontWeight: 650, color: "#b91c1c" }}>{createErr}</div>}
-                                <button type="submit" className="ap-dialog-cta" style={{ borderRadius: 14, padding: "14px 16px", fontSize: 14 }}>
-                                    <Icon name="check" size={17} /> Randevu oluştur
+                                <button
+                                    type="submit"
+                                    className="pt-tile pt-ghost"
+                                    style={{
+                                        width: "100%",
+                                        padding: "12px 14px",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "space-between",
+                                        gap: 12,
+                                        textAlign: "left",
+                                        background: "rgba(255, 255, 255, 0.65)",
+                                        border: "1px solid rgba(255, 255, 255, 0.92)",
+                                        boxShadow:
+                                            "inset 0 1px 0 rgba(255,255,255,0.95), 0 1px 2px rgba(16,17,20,0.05), 0 8px 20px -14px rgba(16,17,20,0.22)",
+                                    }}
+                                >
+                                    <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
+                                        <span
+                                            aria-hidden="true"
+                                            style={{
+                                                width: 38,
+                                                height: 38,
+                                                borderRadius: 12,
+                                                background: "linear-gradient(145deg, rgba(22, 163, 74, 0.16) 0%, rgba(16, 185, 129, 0.07) 100%)",
+                                                border: "1px solid rgba(22, 163, 74, 0.20)",
+                                                boxShadow: "0 4px 12px -4px rgba(22, 163, 74, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.75)",
+                                                color: "#15803d",
+                                                display: "grid",
+                                                placeItems: "center",
+                                                flex: "none",
+                                            }}
+                                        >
+                                            <Icon name="check" size={20} />
+                                        </span>
+                                        <div style={{ minWidth: 0 }}>
+                                            <div className="pt-label">Paylaşımlı yolculuk</div>
+                                            <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: "-0.02em", color: ink, marginTop: 1 }}>
+                                                {editingId ? "Randevuyu güncelle" : "Randevu oluştur"}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <span
+                                        className="pt-pill"
+                                        style={{
+                                            background: "rgba(22, 163, 74, 0.09)",
+                                            borderColor: "rgba(22, 163, 74, 0.22)",
+                                        }}
+                                    >
+                                        <b style={{ color: "#15803d" }}>~{planned.km} km</b>
+                                        <span className="pt-pill-tag" style={{ background: "#15803d" }}>
+                                            {createCapacity} Kişi
+                                        </span>
+                                    </span>
                                 </button>
                                 <div style={{ textAlign: "center", fontSize: 11, color: muted }}>
-                                    Yolculuğunuza başka bir müşteri eklendiğinde size mesajla bilgi vereceğiz.
+                                    {createCapacity === 1
+                                        ? "10 dk içinde şoför atayıp size mesajla bilgi vereceğiz."
+                                        : "Yolculuğunuza başka bir yolcu katıldığında size mesajla bilgi vereceğiz."}
                                 </div>
                             </form>
                         }
                     />
                 )
             })()}
+            {createdModal && (
+                <div className="ap-overlay" onClick={() => setCreatedModal(null)}>
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                            width: "min(440px, 100%)",
+                            padding: 24,
+                            borderRadius: 26,
+                            background: "rgba(246, 247, 251, 0.92)",
+                            backdropFilter: "blur(24px)",
+                            WebkitBackdropFilter: "blur(24px)",
+                            border: "1px solid rgba(255, 255, 255, 0.92)",
+                            boxShadow: "0 24px 70px -16px rgba(16, 17, 20, 0.28), inset 0 1px 0 #fff",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 14,
+                        }}
+                    >
+                        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                                <span
+                                    aria-hidden="true"
+                                    style={{
+                                        width: 46,
+                                        height: 46,
+                                        borderRadius: 15,
+                                        background: "linear-gradient(145deg, rgba(22, 163, 74, 0.18) 0%, rgba(16, 185, 129, 0.08) 100%)",
+                                        border: "1px solid rgba(22, 163, 74, 0.24)",
+                                        boxShadow: "0 6px 16px -6px rgba(22, 163, 74, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.8)",
+                                        color: "#15803d",
+                                        display: "grid",
+                                        placeItems: "center",
+                                        flex: "none",
+                                    }}
+                                >
+                                    <Icon name="check" size={22} />
+                                </span>
+                                <div>
+                                    <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase", color: "#15803d" }}>
+                                        Randevu onaylandı
+                                    </div>
+                                    <h2 style={{ margin: "2px 0 0", fontSize: 20, fontWeight: 800, letterSpacing: "-.03em", color: ink }}>
+                                        Randevunuz oluşturulmuştur
+                                    </h2>
+                                </div>
+                            </div>
+                            <button type="button" className="ap-close" aria-label="Kapat" onClick={() => setCreatedModal(null)}>
+                                <Icon name="close" size={16} />
+                            </button>
+                        </div>
+
+                        <div
+                            style={{
+                                borderRadius: 18,
+                                padding: "12px 14px",
+                                background: "rgba(255, 255, 255, 0.72)",
+                                border: "1px solid rgba(255, 255, 255, 0.92)",
+                                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.95), 0 1px 2px rgba(16,17,20,0.04)",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 10,
+                            }}
+                        >
+                            <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: ".06em", textTransform: "uppercase", color: muted }}>
+                                    Güzergâh · {displayTime(createdModal.time)}
+                                </div>
+                                <div style={{ fontSize: 14.5, fontWeight: 700, color: ink, marginTop: 2 }}>
+                                    {createdModal.from} → {createdModal.to}
+                                </div>
+                            </div>
+                            <span className="pt-pill" style={{ background: "rgba(22, 163, 74, 0.09)", borderColor: "rgba(22, 163, 74, 0.22)" }}>
+                                <span className="pt-pill-tag" style={{ background: "#15803d" }}>
+                                    {createdModal.capacity} Kişilik
+                                </span>
+                            </span>
+                        </div>
+
+                        <div
+                            style={{
+                                borderRadius: 16,
+                                padding: "13px 15px",
+                                background: "rgba(22, 163, 74, 0.08)",
+                                border: "1px solid rgba(22, 163, 74, 0.20)",
+                                color: "#14532d",
+                                fontSize: 13.5,
+                                lineHeight: 1.55,
+                                fontWeight: 500,
+                            }}
+                        >
+                            {createdModal.capacity === 1
+                                ? "1 kişilik özel randevunuz alındı. 10 dakika içinde yolculuğunuz için bir şoför atayacağız; şoförünüz atandığında size mesajla anında bilgi vereceğiz."
+                                : `${createdModal.capacity} kişilik paylaşımlı randevunuz yayına alındı. Yolculuğunuza başka bir yolcu katıldığında size mesajla anında bilgi vereceğiz.`}
+                        </div>
+
+                        <button
+                            type="button"
+                            className="pt-tile pt-ghost"
+                            onClick={() => setCreatedModal(null)}
+                            style={{
+                                width: "100%",
+                                padding: "12px 14px",
+                                borderRadius: 16,
+                                background: "rgba(255, 255, 255, 0.78)",
+                                border: "1px solid rgba(255, 255, 255, 0.95)",
+                                boxShadow: "inset 0 1px 0 #fff, 0 2px 6px rgba(16,17,20,0.06)",
+                                fontSize: 14.5,
+                                fontWeight: 700,
+                                color: ink,
+                                textAlign: "center",
+                            }}
+                        >
+                            Tamam
+                        </button>
+                    </div>
+                </div>
+            )}
             {(() => {
                 const ride = appointments.find((r) => r.id === openMapId)
                 if (!ride) return null
@@ -611,7 +1174,7 @@ export default function AppointmentsPage() {
                         km={planned.km}
                         title="Randevuya katıl"
                         subtitle={`${displayTime(selected.time)} · ${selected.filled}/${selected.capacity} kişi · ~${planned.km} km`}
-                        onClose={() => setSelected(null)}
+                        onClose={() => { setSelected(null); setJoinErr(null) }}
                         footer={
                             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                                 <div className="pt-tile" style={{ padding: "10px 14px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
@@ -635,8 +1198,10 @@ export default function AppointmentsPage() {
                                         {unitPrice * partySize} TL
                                     </strong>
                                 </div>
-                                <button type="button" className="ap-dialog-cta" style={{ borderRadius: 14, padding: "14px 16px", fontSize: 14 }} onClick={confirmJoin}>
-                                    <Icon name="check" size={17} /> Katılımı onayla · {unitPrice * partySize} TL
+                                {selected.id.startsWith("s-") && contactTile}
+                                {joinErr && <div style={{ fontSize: 12, fontWeight: 650, color: "#b91c1c" }}>{joinErr}</div>}
+                                <button type="button" className="ap-dialog-cta" disabled={submitting} style={{ borderRadius: 14, padding: "14px 16px", fontSize: 14, opacity: submitting ? 0.6 : 1 }} onClick={confirmJoin}>
+                                    <Icon name="check" size={17} /> {submitting ? "Gönderiliyor…" : `Katılımı onayla · ${unitPrice * partySize} TL`}
                                 </button>
                             </div>
                         }

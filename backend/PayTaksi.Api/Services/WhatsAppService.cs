@@ -323,6 +323,42 @@ public class WhatsAppService
         }
     }
 
+    /// <summary>Herhangi bir numaraya düz metin WhatsApp mesajı gönderir (anahtar yoksa test modunda loglar).</summary>
+    public async Task<WhatsAppSendResult> SendTextAsync(string? phoneRaw, string text, string label = "Bildirim")
+    {
+        var to = NormalizePhone(phoneRaw ?? "");
+        if (to.Length < 10 || to.Length > 15)
+            return new WhatsAppSendResult(false, false, text, "Geçersiz telefon");
+
+        var phoneNumberId = _config["WhatsApp:PhoneNumberId"];
+        var accessToken = _config["WhatsApp:AccessToken"];
+        var apiVersion = _config["WhatsApp:ApiVersion"] ?? "v21.0";
+        if (string.IsNullOrWhiteSpace(phoneNumberId) || string.IsNullOrWhiteSpace(accessToken) || accessToken.StartsWith("BURAYA_"))
+        {
+            _logger.LogInformation("[WhatsApp TEST MODU · {Label}] -> {Phone}:\n{Body}", label, to, text);
+            return new WhatsAppSendResult(false, true, text);
+        }
+
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"https://graph.facebook.com/{apiVersion}/{phoneNumberId}/messages");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            req.Content = new StringContent(
+                JsonSerializer.Serialize(new { messaging_product = "whatsapp", to, type = "text", text = new { body = text } }),
+                Encoding.UTF8, "application/json");
+            using var res = await _http.SendAsync(req);
+            var body = await res.Content.ReadAsStringAsync();
+            if (!res.IsSuccessStatusCode)
+                _logger.LogWarning("{Label} WhatsApp mesajı gönderilemedi ({Phone}): {Body}", label, to, body);
+            return new WhatsAppSendResult(res.IsSuccessStatusCode, false, text, res.IsSuccessStatusCode ? null : body);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "{Label} WhatsApp mesajı gönderilirken hata oluştu.", label);
+            return new WhatsAppSendResult(false, false, text, ex.Message);
+        }
+    }
+
     public static string NormalizePhone(string raw)
     {
         var digits = new string(raw.Where(char.IsDigit).ToArray());

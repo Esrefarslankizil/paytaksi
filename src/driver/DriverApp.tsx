@@ -26,7 +26,7 @@ const ICONS: Record<string, string> = {
 type TabKey = "calls" | "shift" | "earnings"
 const TABS: { key: TabKey; label: string; path: string }[] = [
     { key: "calls", label: "Çağrılar", path: "/surucu/cagrilar" },
-    { key: "shift", label: "Vardiya", path: "/surucu/vardiya" },
+    { key: "shift", label: "Vardiya & Ücret", path: "/surucu/vardiya" },
     { key: "earnings", label: "Kazanç", path: "/surucu/kazanc" },
 ]
 
@@ -41,6 +41,9 @@ interface DriverItem {
     pausedUntil: string | null
     isEnabled: boolean
     isActiveNow: boolean
+    baseFare?: number | null
+    perKmFare?: number | null
+    minFare?: number | null
 }
 
 interface RideItem {
@@ -102,6 +105,9 @@ export default function DriverApp() {
     const [rides, setRides] = useState<RideItem[]>([])
     const [shiftStart, setShiftStart] = useState("08:00")
     const [shiftEnd, setShiftEnd] = useState("23:59")
+    const [baseFare, setBaseFare] = useState("")
+    const [perKmFare, setPerKmFare] = useState("")
+    const [minFare, setMinFare] = useState("")
     const [saving, setSaving] = useState(false)
     const [toast, setToast] = useState<string | null>(null)
     const [apiOffline, setApiOffline] = useState(false)
@@ -132,6 +138,9 @@ export default function DriverApp() {
                 setDriverId(cur.id)
                 setShiftStart(cur.shiftStart)
                 setShiftEnd(cur.shiftEnd)
+                setBaseFare(cur.baseFare != null ? String(cur.baseFare) : "")
+                setPerKmFare(cur.perKmFare != null ? String(cur.perKmFare) : "")
+                setMinFare(cur.minFare != null ? String(cur.minFare) : "")
             }
         } catch {
             setApiOffline(true)
@@ -215,6 +224,47 @@ export default function DriverApp() {
                 await loadAll()
                 flash(`Çalışma saatleri güncellendi (${shiftStart} – ${shiftEnd}).`)
             }
+        } finally {
+            setSaving(false)
+        }
+    }
+
+    const savePricing = async () => {
+        const parseNum = (v: string) => {
+            const n = Number(v.replace(",", ".").trim())
+            return Number.isFinite(n) && n > 0 ? n : null
+        }
+        const payload = {
+            baseFare: parseNum(baseFare),
+            perKmFare: parseNum(perKmFare),
+            minFare: parseNum(minFare),
+        }
+        try {
+            localStorage.setItem("pt_driver_pricing_v1", JSON.stringify(payload))
+        } catch {}
+        if (!driver) {
+            flash("Ücret tarifeniz bu cihaza kaydedildi.")
+            return
+        }
+        setSaving(true)
+        try {
+            const token = localStorage.getItem(TOKEN_KEY)
+            const res = await fetch(`${apiBase}/api/drivers/${driver.id}/pricing`, {
+                method: "PUT",
+                headers: {
+                    "Content-Type": "application/json",
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
+                body: JSON.stringify(payload),
+            })
+            if (res.ok) {
+                await loadAll()
+                flash("Ücret tarifeniz güncellendi.")
+            } else {
+                flash("Tarife sunucuya kaydedilemedi.")
+            }
+        } catch {
+            flash("Ücret tarifeniz bu cihaza kaydedildi (sunucu çevrimdışı).")
         } finally {
             setSaving(false)
         }
@@ -712,6 +762,81 @@ export default function DriverApp() {
                                     Saatleri Kaydet
                                 </button>
                             </div>
+                        </div>
+
+                        {/* Kendi Ücret Tarifesi Kartı */}
+                        <div className="dr-white" style={{ marginTop: 14 }}>
+                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 6 }}>
+                                <div style={{ fontSize: 18, fontWeight: 600, letterSpacing: "-0.02em" }}>
+                                    Kendi Ücret Tarifem
+                                </div>
+                                <span style={{ fontFamily: MONO, fontSize: 11.5, color: C.accent, fontWeight: 600 }}>
+                                    Boş bırakılırsa sistem tarifesi uygulanır
+                                </span>
+                            </div>
+                            <p style={{ margin: "0 0 14px", fontSize: 13.5, color: C.ink2 }}>
+                                Müşteriler taksini seçerken belirlediğin açılış, kilometre başı ve indi-bindi ücretlerini görür.
+                            </p>
+                            <div
+                                style={{
+                                    display: "grid",
+                                    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                                    gap: 10,
+                                }}
+                            >
+                                {[
+                                    { label: "Açılış Ücreti (TL)", placeholder: "50", value: baseFare, onChange: setBaseFare },
+                                    { label: "Km Başı Ücret (TL)", placeholder: "45", value: perKmFare, onChange: setPerKmFare },
+                                    { label: "İndi-Bindi / Min. (TL)", placeholder: "150", value: minFare, onChange: setMinFare },
+                                ].map((f) => (
+                                    <label
+                                        key={f.label}
+                                        style={{
+                                            padding: "10px 12px",
+                                            border: `1px solid ${C.line}`,
+                                            borderRadius: 14,
+                                            display: "block",
+                                            background: "rgba(247,247,251,0.7)",
+                                        }}
+                                    >
+                                        <div className="dr-head">{f.label}</div>
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            inputMode="decimal"
+                                            placeholder={f.placeholder}
+                                            value={f.value}
+                                            onChange={(e) => f.onChange(e.target.value)}
+                                            style={{
+                                                marginTop: 4,
+                                                width: "100%",
+                                                border: 0,
+                                                outline: "none",
+                                                fontFamily: MONO,
+                                                fontSize: 16,
+                                                fontWeight: 600,
+                                                background: "transparent",
+                                                color: C.ink,
+                                            }}
+                                        />
+                                    </label>
+                                ))}
+                            </div>
+                            <button
+                                type="button"
+                                disabled={saving}
+                                onClick={savePricing}
+                                className="dr-btn"
+                                style={{
+                                    marginTop: 14,
+                                    width: "100%",
+                                    background: C.ok,
+                                    boxShadow: "rgba(14,138,95,0.18) 0 0 0 4px",
+                                }}
+                            >
+                                {saving ? "Kaydediliyor…" : "Tarifemi Kaydet"}
+                            </button>
                         </div>
                     </div>
                 )}

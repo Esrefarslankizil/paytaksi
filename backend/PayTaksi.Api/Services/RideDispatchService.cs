@@ -234,6 +234,26 @@ public class RideWatchdogService : BackgroundService
                     .Where(r => r.Status == RideStatus.Active && r.PickedUpAt != null).ToListAsync(stoppingToken);
                 foreach (var r in pickedUpActive.Where(r => (now - r.PickedUpAt!.Value).TotalMinutes >= RideDispatchService.AutoCompleteAfterPickupMinutes))
                     await dispatch.CompleteAsync(r);
+
+                // Randevulu yolculuklarda sürücü bitirmeyi unutursa randevu saatinden 1 saat sonra otomatik bitir + puanlama mesajı at
+                var wa = scope.ServiceProvider.GetRequiredService<WhatsAppService>();
+                var approvedAps = await db.SharedAppointments.Include(a => a.AssignedDriver)
+                    .Where(a => a.Status == AppointmentStatus.DriverApproved).ToListAsync(stoppingToken);
+                foreach (var ap in approvedAps.Where(a => (now - a.ScheduledAt).TotalMinutes >= 60 && (!a.DriverApprovedAt.HasValue || (now - a.DriverApprovedAt.Value).TotalMinutes >= 60)))
+                {
+                    ap.Status = AppointmentStatus.Completed;
+                    ap.CompletedAt = now;
+                    if (ap.AssignedDriver is not null) ap.AssignedDriver.IsBusy = false;
+                    await db.SaveChangesAsync(stoppingToken);
+                    var driverLabel = ap.AssignedDriver is not null ? $"{ap.AssignedDriver.FullName} ({ap.AssignedDriver.Plate})" : "PayTaksi sürücümüz";
+                    var rateMsg = $"🚕 *PayTaksi Yolculuğunuz Tamamlandı!*\nSürücümüz *{driverLabel}* ile yaptığınız yolculuk sona erdi. Lütfen yolculuğunuzu ve sürücümüzü puanlayın ⭐";
+                    await wa.SendTextAsync(ap.CreatorPhone, rateMsg, "Otomatik puanlama");
+                    foreach (var line in ap.JoinedPassengers.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var parts = line.Split('|');
+                        if (parts.Length >= 2) await wa.SendTextAsync(parts[1], rateMsg, "Otomatik puanlama");
+                    }
+                }
             }
             catch (Exception ex)
             {

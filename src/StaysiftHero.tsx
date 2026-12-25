@@ -995,6 +995,9 @@ export default function StaysiftHero(props: HeroProps) {
         fullName: string
         plate: string
         station: string
+        baseFare?: number | null
+        perKmFare?: number | null
+        minFare?: number | null
         isBusy?: boolean
         isActiveNow?: boolean
         rating: number
@@ -5789,16 +5792,61 @@ export default function StaysiftHero(props: HeroProps) {
                                         )}
 
                                         {/* İstenen Taksiyi Seçme + Puan & Yorumlar */}
-                                        <div style={{ marginTop: 10 }}>
-                                            <div className="pt-label" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-                                                <span>Taksi seç · Puan &amp; Yorumlar</span>
-                                                <span style={{ fontFamily: MONO, fontSize: 10.5, color: selectedDriverId ? C.accent : C.ink2 }}>
+                                        <div
+                                            style={{
+                                                marginTop: 12,
+                                                padding: "12px 12px 10px",
+                                                borderRadius: 18,
+                                                border: "1.5px solid rgba(58,58,244,0.24)",
+                                                background: "linear-gradient(180deg, rgba(58,58,244,0.07) 0%, rgba(255,255,255,0.86) 100%)",
+                                                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.95), 0 10px 24px -16px rgba(58,58,244,0.32)",
+                                            }}
+                                        >
+                                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 9 }}>
+                                                <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                                                    <span
+                                                        aria-hidden="true"
+                                                        style={{
+                                                            width: 26,
+                                                            height: 26,
+                                                            borderRadius: 9,
+                                                            background: C.accent,
+                                                            color: "#fff",
+                                                            display: "grid",
+                                                            placeItems: "center",
+                                                            fontSize: 13,
+                                                            boxShadow: "0 4px 10px -3px rgba(58,58,244,0.5)",
+                                                        }}
+                                                    >
+                                                        🚖
+                                                    </span>
+                                                    <div>
+                                                        <div style={{ fontSize: 13, fontWeight: 800, color: C.ink, letterSpacing: "-0.02em", lineHeight: 1.1 }}>
+                                                            Taksi &amp; Sürücü Seç
+                                                        </div>
+                                                        <div style={{ fontSize: 10.5, color: C.ink2, marginTop: 1 }}>
+                                                            Puan, yorum ve sürücü tarifesini incele
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <span
+                                                    style={{
+                                                        fontFamily: MONO,
+                                                        fontSize: 11,
+                                                        fontWeight: 700,
+                                                        padding: "4px 9px",
+                                                        borderRadius: 999,
+                                                        background: selectedDriverId ? C.accent : "rgba(16,17,20,0.07)",
+                                                        color: selectedDriverId ? "#fff" : C.ink,
+                                                        whiteSpace: "nowrap",
+                                                    }}
+                                                >
                                                     {selectedDriverId
-                                                        ? publicDrivers.find((d) => d.id === selectedDriverId)?.plate || "Seçildi"
-                                                        : "Otomatik"}
+                                                        ? `✓ ${publicDrivers.find((d) => d.id === selectedDriverId)?.plate || "Seçildi"}`
+                                                        : "En Yakın"}
                                                 </span>
                                             </div>
-                                            <div style={{ display: "flex", gap: 7, overflowX: "auto", paddingBottom: 4, scrollbarWidth: "none" }}>
+                                            <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4, scrollbarWidth: "none" }}>
                                                 <button
                                                     type="button"
                                                     onClick={() => {
@@ -5807,36 +5855,43 @@ export default function StaysiftHero(props: HeroProps) {
                                                     }}
                                                     style={{
                                                         flex: "none",
-                                                        padding: "8px 11px",
-                                                        borderRadius: 13,
-                                                        border: selectedDriverId === null ? `1.5px solid ${C.accent}` : "1px solid rgba(16,17,20,0.10)",
-                                                        background: selectedDriverId === null ? "rgba(58,58,244,0.10)" : "rgba(255,255,255,0.72)",
+                                                        padding: "10px 12px",
+                                                        borderRadius: 14,
+                                                        border: selectedDriverId === null ? `2px solid ${C.accent}` : "1px solid rgba(16,17,20,0.10)",
+                                                        background: selectedDriverId === null ? "rgba(58,58,244,0.12)" : "#fff",
+                                                        boxShadow: selectedDriverId === null ? "0 6px 16px -8px rgba(58,58,244,0.45)" : "0 1px 2px rgba(16,17,20,0.04)",
                                                         color: selectedDriverId === null ? C.accent : C.ink,
-                                                        fontSize: 12,
-                                                        fontWeight: 700,
+                                                        fontSize: 12.5,
+                                                        fontWeight: 750,
                                                         cursor: "pointer",
                                                         textAlign: "left",
+                                                        minWidth: 118,
                                                     }}
                                                 >
-                                                    <div>En Yakın</div>
-                                                    <div style={{ fontSize: 10.5, opacity: 0.72, fontWeight: 600 }}>Otomatik (~2 dk)</div>
+                                                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                                                        <span>En Yakın</span>
+                                                        {selectedDriverId === null && <span style={{ fontSize: 11 }}>✓</span>}
+                                                    </div>
+                                                    <div style={{ fontSize: 10.5, opacity: 0.78, fontWeight: 600, marginTop: 2 }}>Otomatik (~2 dk)</div>
                                                 </button>
                                                 {publicDrivers.map((drv) => {
                                                     const active = selectedDriverId === drv.id
                                                     const reviewOpen = reviewDriverId === drv.id
+                                                    const hasCustomFare = drv.baseFare != null || drv.perKmFare != null || drv.minFare != null
                                                     return (
                                                         <div
                                                             key={drv.id}
                                                             style={{
                                                                 flex: "none",
-                                                                padding: "8px 10px",
-                                                                borderRadius: 13,
-                                                                border: active ? `1.5px solid ${C.accent}` : "1px solid rgba(16,17,20,0.10)",
-                                                                background: active ? "rgba(58,58,244,0.10)" : "rgba(255,255,255,0.72)",
+                                                                padding: "10px 12px",
+                                                                borderRadius: 14,
+                                                                border: active ? `2px solid ${C.accent}` : "1px solid rgba(16,17,20,0.10)",
+                                                                background: active ? "rgba(58,58,244,0.12)" : "#fff",
+                                                                boxShadow: active ? "0 6px 16px -8px rgba(58,58,244,0.45)" : "0 1px 2px rgba(16,17,20,0.04)",
                                                                 display: "flex",
                                                                 flexDirection: "column",
-                                                                gap: 3,
-                                                                minWidth: 148,
+                                                                gap: 4,
+                                                                minWidth: 168,
                                                             }}
                                                         >
                                                             <button
@@ -5845,16 +5900,24 @@ export default function StaysiftHero(props: HeroProps) {
                                                                 style={{ border: 0, background: "transparent", padding: 0, textAlign: "left", cursor: "pointer", color: C.ink }}
                                                             >
                                                                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                                                                    <span style={{ fontSize: 12.5, fontWeight: 700, color: active ? C.accent : C.ink, whiteSpace: "nowrap" }}>
-                                                                        {drv.fullName}
+                                                                    <span style={{ fontSize: 13, fontWeight: 750, color: active ? C.accent : C.ink, whiteSpace: "nowrap" }}>
+                                                                        {active ? "✓ " : ""}{drv.fullName}
                                                                     </span>
-                                                                    <span style={{ fontFamily: MONO, fontSize: 11, fontWeight: 700, color: "#b45309", whiteSpace: "nowrap" }}>
+                                                                    <span style={{ fontFamily: MONO, fontSize: 11, fontWeight: 700, color: "#b45309", background: "rgba(245,158,11,0.14)", padding: "2px 6px", borderRadius: 999, whiteSpace: "nowrap" }}>
                                                                         ★ {Number(drv.rating || 5).toFixed(2)}
                                                                     </span>
                                                                 </div>
-                                                                <div style={{ fontSize: 10.5, color: C.ink2, marginTop: 1 }}>
+                                                                <div style={{ fontSize: 11, color: C.ink2, marginTop: 2, fontWeight: 600 }}>
                                                                     {drv.plate} · {drv.station}
                                                                 </div>
+                                                                {hasCustomFare && (
+                                                                    <div style={{ fontFamily: MONO, fontSize: 10.5, fontWeight: 700, color: "#15803d", marginTop: 3 }}>
+                                                                        {drv.baseFare != null ? `${drv.baseFare} TL açılış` : ""}
+                                                                        {drv.baseFare != null && drv.perKmFare != null ? " · " : ""}
+                                                                        {drv.perKmFare != null ? `${drv.perKmFare} TL/km` : ""}
+                                                                        {drv.baseFare == null && drv.perKmFare == null && drv.minFare != null ? `Min ${drv.minFare} TL` : ""}
+                                                                    </div>
+                                                                )}
                                                             </button>
                                                             <button
                                                                 type="button"

@@ -143,6 +143,58 @@ using (var scope = app.Services.CreateScope())
         }
     }
 
+    // Randevular sayfası: il bazlı sürücü + randevu tablosu (mevcut veritabanlarına da eklenir)
+    var schemaSql = useMySql
+        ? new[]
+        {
+            "ALTER TABLE `Drivers` ADD COLUMN `City` varchar(64) NOT NULL DEFAULT 'Elazığ';",
+            "ALTER TABLE `Drivers` ADD COLUMN `BaseFare` decimal(18,2) NULL;",
+            "ALTER TABLE `Drivers` ADD COLUMN `PerKmFare` decimal(18,2) NULL;",
+            "ALTER TABLE `Drivers` ADD COLUMN `MinFare` decimal(18,2) NULL;",
+            "ALTER TABLE `SharedAppointments` ADD COLUMN `CompletedAt` datetime(6) NULL;",
+            @"CREATE TABLE IF NOT EXISTS `SharedAppointments` (
+                `Id` int NOT NULL AUTO_INCREMENT,
+                `FromAddress` longtext NOT NULL, `ToAddress` longtext NOT NULL,
+                `FromLat` double NULL, `FromLng` double NULL, `ToLat` double NULL, `ToLng` double NULL,
+                `ScheduledAt` datetime(6) NOT NULL,
+                `Capacity` int NOT NULL DEFAULT 3, `Filled` int NOT NULL DEFAULT 1,
+                `City` varchar(64) NOT NULL DEFAULT 'Elazığ',
+                `CreatorName` longtext NOT NULL, `CreatorPhone` longtext NOT NULL,
+                `JoinedPassengers` longtext NOT NULL,
+                `Status` varchar(64) NOT NULL,
+                `AssignedDriverId` int NULL, `DriverApprovedAt` datetime(6) NULL, `CompletedAt` datetime(6) NULL,
+                `OwnerToken` varchar(64) NOT NULL, `AcceptSecret` varchar(64) NOT NULL,
+                `CreatedAt` datetime(6) NOT NULL,
+                PRIMARY KEY (`Id`)
+            ) CHARACTER SET=utf8mb4;"
+        }
+        : new[]
+        {
+            "ALTER TABLE \"Drivers\" ADD COLUMN \"City\" TEXT NOT NULL DEFAULT 'Elazığ';",
+            "ALTER TABLE \"Drivers\" ADD COLUMN \"BaseFare\" REAL NULL;",
+            "ALTER TABLE \"Drivers\" ADD COLUMN \"PerKmFare\" REAL NULL;",
+            "ALTER TABLE \"Drivers\" ADD COLUMN \"MinFare\" REAL NULL;",
+            "ALTER TABLE \"SharedAppointments\" ADD COLUMN \"CompletedAt\" TEXT NULL;",
+            @"CREATE TABLE IF NOT EXISTS ""SharedAppointments"" (
+                ""Id"" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                ""FromAddress"" TEXT NOT NULL, ""ToAddress"" TEXT NOT NULL,
+                ""FromLat"" REAL NULL, ""FromLng"" REAL NULL, ""ToLat"" REAL NULL, ""ToLng"" REAL NULL,
+                ""ScheduledAt"" TEXT NOT NULL,
+                ""Capacity"" INTEGER NOT NULL DEFAULT 3, ""Filled"" INTEGER NOT NULL DEFAULT 1,
+                ""City"" TEXT NOT NULL DEFAULT 'Elazığ',
+                ""CreatorName"" TEXT NOT NULL, ""CreatorPhone"" TEXT NOT NULL,
+                ""JoinedPassengers"" TEXT NOT NULL,
+                ""Status"" TEXT NOT NULL,
+                ""AssignedDriverId"" INTEGER NULL, ""DriverApprovedAt"" TEXT NULL, ""CompletedAt"" TEXT NULL,
+                ""OwnerToken"" TEXT NOT NULL, ""AcceptSecret"" TEXT NOT NULL,
+                ""CreatedAt"" TEXT NOT NULL
+            );"
+        };
+    foreach (var sql in schemaSql)
+    {
+        try { await db.Database.ExecuteSqlRawAsync(sql); } catch { /* zaten varsa geç */ }
+    }
+
     var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
     var adminEmail = app.Configuration["SeedAdmin:Email"]!;
     if (await users.FindByEmailAsync(adminEmail) is null)

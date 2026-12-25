@@ -12,6 +12,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole, str
     public DbSet<Driver> Drivers => Set<Driver>();
     public DbSet<RideRequest> RideRequests => Set<RideRequest>();
     public DbSet<AnalyticsEvent> AnalyticsEvents => Set<AnalyticsEvent>();
+    public DbSet<SharedAppointment> SharedAppointments => Set<SharedAppointment>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
